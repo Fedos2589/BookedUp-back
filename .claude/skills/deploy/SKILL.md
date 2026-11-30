@@ -24,20 +24,26 @@ ssh bookedup tail -n 5 /opt/bookedup/releases.log     # строки: <врем�
 
 Сторона, которую не трогаем, получает `-` вместо sha: сервер оставит то, что у него.
 
+В `docs/deploy.md` сервер записан как `deploy@<ip>`: в командах оттуда подставляйте алиас `bookedup`.
+
 ## 1. sha образов
 
-Для каждой стороны, которую выкладываем (API — `BookedUp-back`, фронт — `../BookedUp-front`, у обоих workflow `Release`):
+Для каждой стороны, которую выкладываем. Команды `gh` всегда с `-R`: репозиторий не угадывается по текущей папке. API — `-R Fedos2589/BookedUp-back`, фронт — `-R Fedos2589/BookedUp-front`; у обоих workflow `Release`.
 
-1. Нужный коммит уже в `main`, CI на нём зелёный: `gh run list --workflow CI --branch main --limit 1`.
-2. Образ этого коммита уже собран? `gh run list --workflow Release --limit 5 --json headSha,conclusion,databaseId`. Есть успешный прогон на этом sha — берите его, не запускайте второй раз.
-3. Иначе: `gh workflow run Release --ref main`, затем `gh run watch <id>` (id — из `gh run list --workflow Release --limit 1`). Release падает, если запущен не из `main`; зелёный CI он за вас не проверяет, поэтому шаг 1 обязателен.
-4. sha образа = `headSha` успешного прогона Release (тег образа равен ему).
+Release собирает **голову `main`**, другой коммит он собрать не может. Поэтому `<sha>` — всегда голова: если пользователь назвал другой коммит и он не голова, остановитесь и скажите об этом.
+
+1. `<sha>` = голова `main`: `git fetch origin main` в нужном репозитории, затем `git rev-parse origin/main`.
+2. CI на этом коммите зелёный: `gh run list -R <репозиторий> --workflow CI --commit <sha> --status success --limit 1`. Пусто — CI не зелёный или не прошёл, остановитесь. Нужен он всегда: Release фронта сам проверяет CI на коммите, а Release API — нет.
+3. Образ уже собран? `docker manifest inspect ghcr.io/fedos2589/bookedup-api:<sha>` (для фронта `bookedup-web`): та же проверка, что в `deploy.sh`. Образ есть — шаг 4 пропускаем.
+4. Образа нет: `gh workflow run Release -R <репозиторий> --ref main`. Команда не возвращает id прогона и новый прогон появляется не сразу, поэтому ищите его по коммиту: `gh run list -R <репозиторий> --workflow Release --commit <sha> --event workflow_dispatch --limit 1 --json databaseId,status`. Пусто или не `queued`/`in_progress` — подождите несколько секунд и повторите. Затем `gh run watch <id> -R <репозиторий> --exit-status`. Не из `main` Release API падает, а Release фронта пропускается без сборки.
+5. sha образа = `<sha>`. `headSha` успешного прогона Release должен с ним совпасть; нет — остановитесь и спросите.
 
 ## 2. План и подтверждение
 
 До первой команды против сервера покажите пользователю: какие sha идут вместо каких (из `releases.log`), и есть ли в диапазоне миграции:
 
 ```bash
+# в BookedUp-back, после `git fetch origin main` из шага 1
 git diff --stat <старый-api-sha>..<новый-api-sha> -- prisma/migrations
 ```
 
@@ -69,13 +75,16 @@ deploy/smoke.sh bookedup.live          # каждая строка ok
 
 ## Откат
 
-Предыдущая пара sha — предпоследняя строка `releases.log`:
+Какую пару sha брать:
+
+- деплой **упал** — ту, что в подсказке `roll back with:`. Это последняя строка `releases.log`: туда пишут только после успешного health-check, так что в ней то, что работало до этого деплоя;
+- откатываете **успешный** релиз — предпоследнюю строку `releases.log`.
 
 ```bash
 deploy/deploy.sh bookedup <прошлый-api-sha> <прошлый-web-sha>
 ```
 
-Миграции не откатываются. Старый код не читает новую схему — нужен «Restore (a)» из `docs/deploy.md`; запускать его только с подтверждением пользователя.
+Миграции не откатываются. Если между версиями они есть (`git diff` из шага 2), старый код может не прочитать новую схему, и health-check не пройдёт. Спросите пользователя; с «да» сначала «Restore (a)» из `docs/deploy.md` (дамп — «restore point» этого деплоя), потом `deploy.sh` со старыми sha. Без подтверждения Restore не запускать.
 
 ## Чего не делать
 

@@ -1,6 +1,6 @@
 # Deploy and operations
 
-One server (Hetzner, Ubuntu 24.04, x86), Docker Compose, Caddy with automatic HTTPS. The plan and the reasons
+One server (Contabo Cloud VPS, Ubuntu 24.04, x86), Docker Compose, Caddy with automatic HTTPS. The plan and the reasons
 (D1–D23) are in `docs/superpowers/plans/2026-11-26-e21-deploy.md`; what to buy and register by hand is in
 `2026-11-26-e21-deploy-by-hand.md` next to it. Every command below runs on the server in `/opt/bookedup` unless
 it says «laptop».
@@ -138,7 +138,7 @@ every container: do it at a quiet hour, like a reboot.
 
 ## When something is lost
 
-- **SSH is lost:** Hetzner Console → the server → Rescue, or «Reset root password» and the web console.
+- **SSH is lost:** Contabo Customer Control Panel → the VPS → «Reset credentials» (a password or an SSH key for root), and the VNC console.
 - **Certificates:** they live in the `caddy_data` volume. Never run `docker compose down -v` (it deletes the
   database too). Without the volume Caddy asks for new certificates, but Let's Encrypt limits how many.
 - **A forgotten password:** the user presses «Forgot password?» on the sign-in page and sets a new one through the
