@@ -1,5 +1,5 @@
-import { Public } from '@nestjs/authentication';
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { PasswordResetService, Public } from '@nestjs/authentication';
+import { Body, Controller, HttpCode, NotFoundException, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiForbiddenResponse,
@@ -18,7 +18,14 @@ import {
   passwordResetRequestSchema,
   resetLinkInvalidSchema,
 } from './password-reset.schema.js';
-import { PasswordResetService } from './password-reset.service.js';
+
+const resetLinkInvalid = () =>
+  new NotFoundException({
+    statusCode: 404,
+    error: 'Not Found',
+    message: 'This link does not work: it is used, expired or wrong',
+    code: 'resetLinkInvalid',
+  });
 
 @ApiTags('auth')
 @Public()
@@ -34,8 +41,8 @@ export class PasswordResetController {
   @ApiBadRequestResponse({ schema: openApi(validationErrorSchema) })
   @ApiForbiddenResponse({ description: "Posted from another site's page" })
   @ApiTooManyRequestsResponse({ description: 'Too many requests from this address; try again later' })
-  async request(@Body({ schema: passwordResetRequestSchema }) { email }: PasswordResetRequest): Promise<void> {
-    await this.passwordReset.request(email);
+  request(@Body({ schema: passwordResetRequestSchema }) { email }: PasswordResetRequest): void {
+    this.passwordReset.request(email);
   }
 
   // Sets the password from the link of the letter. No sign-in from a link: the front goes to the sign-in page.
@@ -56,6 +63,7 @@ export class PasswordResetController {
   async confirm(
     @Body({ schema: passwordResetConfirmSchema }) { token, password }: PasswordResetConfirm,
   ): Promise<void> {
-    await this.passwordReset.confirm(token, password);
+    // `null`: unknown, used or expired, or the password or the address changed since the letter went.
+    if ((await this.passwordReset.reset(token, password)) === null) throw resetLinkInvalid();
   }
 }

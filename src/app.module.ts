@@ -14,6 +14,7 @@ import { ClientSessionModule } from './client-session/client-session.module.js';
 import { accountLimits } from './auth/account-limits.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BusinessModule } from './business/business.module.js';
+import { appLink } from './common/app-link.js';
 import { type Env, validateEnv } from './config/env.js';
 import { loggerOptions } from './logging.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
@@ -59,6 +60,8 @@ import { StaffModule } from './staff/staff.module.js';
             idleTtl: '7d', // or after a week without a request
             cookie: { secure },
           },
+          // The letter's link: <APP_URL>/reset-password?token=… (the page asks for a new password and POSTs it).
+          passwordReset: { url: appLink(config.get('APP_URL', { infer: true }), 'reset-password') },
         };
       },
     }),
