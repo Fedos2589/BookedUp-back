@@ -59,3 +59,21 @@
 - [ ] ключ B2, адреса двух проверок healthchecks.io.
 
 WhatsApp, email и Web Push на первый тест не нужны: без ключей они выключены.
+
+## 10. Сделано и отложено (2026-11-30)
+
+Сделано: домен `bookedup.live` (Namecheap, A и AAAA на сервер), VPS Contabo Cloud VPS 4 (IP только в менеджере паролей), `server-setup.sh`,
+образы API и web в GHCR (публичные), первый деплой, `smoke.sh` без FAIL, вебхук Telegram, B2 (bucket `bookedup`, Object
+Lock), `backup.sh` и `offsite-check.sh` прошли, cron стоит.
+
+Отложено, пока нет пользователей:
+
+- [ ] R12. UptimeRobot: HTTP-монитор на `https://bookedup.live/api/health`, каждые 5 минут, оповещение на почту. Сделать до
+      того, как позвать первых друзей.
+- [ ] R17. Пересылка `privacy@` и `hello@` в Namecheap (Domain → Redirect Email).
+- [ ] R18. Resend для писем восстановления пароля (SPF и DKIM в Advanced DNS Namecheap).
+- [ ] R19. Данные ИП для политики конфиденциальности.
+- [ ] R13. Прогон руками: регистрация владельца, бизнес, запись клиента через бота, PWA на телефоне.
+- [ ] R14. Утром: `bookedup-backup` пинговал каждый час, дампы в `/var/backups/bookedup`, нет ошибок в логе.
+- [ ] R15. Репетиция восстановления с ноутбука, без сервера, только из менеджера паролей.
+- [ ] R16. Перед приглашением друзей: «Забыли пароль?» от начала до конца, `/terms` и `/privacy`.

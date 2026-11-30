@@ -11,6 +11,7 @@
 | работаете с командой, Staff, приглашениями             | [`.claude/skills/back-team/SKILL.md`](.claude/skills/back-team/SKILL.md)                 |
 | работаете с графиком и слотами                         | [`.claude/skills/back-schedule/SKILL.md`](.claude/skills/back-schedule/SKILL.md)         |
 | пишете схемы запросов и ошибки                         | [`.claude/skills/back-api-contract/SKILL.md`](.claude/skills/back-api-contract/SKILL.md) |
+| выкладываете на сервер, откатываете релиз              | [`.claude/skills/deploy/SKILL.md`](.claude/skills/deploy/SKILL.md)                       |
 
 ## NestJS
 
