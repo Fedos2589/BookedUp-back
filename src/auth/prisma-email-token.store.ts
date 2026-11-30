@@ -27,12 +27,15 @@ export class PrismaEmailTokenStore implements EmailTokenStore {
 
   async saveEmailToken(record: EmailTokenRecord): Promise<void> {
     const { fingerprint, ...rest } = record;
-    await this.prisma.emailToken.create({ data: { ...rest, ...(fingerprint !== undefined && { fingerprint }) } });
-    await this.prisma.emailToken.deleteMany({ where: { expiresAt: { lte: record.createdAt } } });
-    await this.prisma.$executeRaw`
-      DELETE FROM email_tokens WHERE id IN (
-        SELECT id FROM email_tokens WHERE purpose = ${record.purpose}
-        ORDER BY expires_at DESC, id OFFSET ${this.cap})`;
+    // One transaction: a failed sweep must not leave a token the caller was told nothing about.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.emailToken.create({ data: { ...rest, ...(fingerprint !== undefined && { fingerprint }) } });
+      await tx.emailToken.deleteMany({ where: { expiresAt: { lte: record.createdAt } } });
+      await tx.$executeRaw`
+        DELETE FROM email_tokens WHERE id IN (
+          SELECT id FROM email_tokens WHERE purpose = ${record.purpose}
+          ORDER BY expires_at DESC, id OFFSET ${this.cap})`;
+    });
   }
 
   async consumeEmailToken(id: string, purpose: EmailTokenPurpose): Promise<EmailTokenRecord | undefined> {

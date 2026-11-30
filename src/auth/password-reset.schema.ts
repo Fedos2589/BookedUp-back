@@ -6,7 +6,7 @@ export const passwordResetRequestSchema = z.object({ email: emailSchema });
 
 export type PasswordResetRequest = z.infer<typeof passwordResetRequestSchema>;
 
-// The token is what `newRandomToken()` makes: 43 URL-safe characters.
+// The package's reset token (its randomToken(): 43 URL-safe characters); the package checks it again.
 export const passwordResetConfirmSchema = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   password: passwordSchema.min(8),

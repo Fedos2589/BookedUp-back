@@ -1,6 +1,7 @@
-import { PasswordHasher } from '@nestjs/authentication';
+import { AuthenticationEvents, PasswordHasher } from '@nestjs/authentication';
 import type { INestApplication } from '@nestjs/common';
 import type { MockInstance } from 'vitest';
+import { filter, firstValueFrom, timeout } from 'rxjs';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
@@ -25,6 +26,17 @@ const signUp = async (locale?: 'en' | 'ru') => {
 const resetsOf = (userId: string) => prisma.emailToken.findMany({ where: { userId, purpose: 'password-reset' } });
 const tokenIn = (text: string) => /\?token=([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/.exec(text)?.[1];
 const lettersTo = (email: string) => send.mock.calls.filter(([mail]) => mail.to === email);
+
+// The package looks the account up after it has answered. Subscribe before asking; this resolves once it has looked
+// (and, for a known address, stored the link and handed it to the handler), so a check that nothing happened is not a
+// guess about how long to wait.
+const lookedUp = (email: string) =>
+  firstValueFrom(
+    app.get(AuthenticationEvents).events$.pipe(
+      filter((event) => event.type === 'password-reset-requested' && event.email === email),
+      timeout(5000),
+    ),
+  );
 
 // The letter is sent after the answer, not awaited.
 const letterTo = async (email: string) => {
@@ -75,14 +87,15 @@ describe('POST /auth/password-reset', () => {
 
   it('an unknown email: the same 204, no row, no letter', async () => {
     const email = `nobody-${crypto.randomUUID()}@example.com`;
-    const before = await prisma.emailToken.count();
+    const looked = lookedUp(email);
 
     const res = await http().post('/auth/password-reset').send({ email }).expect(204);
 
     expect(res.body).toEqual({});
     expect(res.headers['set-cookie']).toBeUndefined();
-    await new Promise((r) => setTimeout(r, 100));
-    expect(await prisma.emailToken.count()).toBe(before);
+    const event = await looked;
+    expect(event).not.toHaveProperty('userId');
+    expect(await prisma.emailToken.count({ where: { email } })).toBe(0);
     expect(lettersTo(email)).toHaveLength(0);
   });
 
@@ -97,10 +110,11 @@ describe('POST /auth/password-reset', () => {
     const { email, userId } = await signUp();
     vi.spyOn(app.get(Mailer), 'isOn').mockReturnValueOnce(false);
     const calls = send.mock.calls.length;
+    const looked = lookedUp(email);
 
     await http().post('/auth/password-reset').send({ email }).expect(204);
 
-    await new Promise((r) => setTimeout(r, 100));
+    await looked;
     expect(await resetsOf(userId)).toHaveLength(1);
     expect(send.mock.calls.length).toBe(calls);
   });
