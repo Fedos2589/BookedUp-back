@@ -33,9 +33,9 @@ ssh bookedup tail -n 5 /opt/bookedup/releases.log     # строки: <врем�
 Release собирает **голову `main`**, другой коммит он собрать не может. Поэтому `<sha>` — всегда голова: если пользователь назвал другой коммит и он не голова, остановитесь и скажите об этом.
 
 1. `<sha>` = голова `main`: `git fetch origin main` в нужном репозитории, затем `git rev-parse origin/main`.
-2. CI на этом коммите зелёный: `gh run list -R <репозиторий> --workflow CI --commit <sha> --status success --limit 1`. Пусто — CI не зелёный или не прошёл, остановитесь. Нужен он всегда: Release фронта сам проверяет CI на коммите, а Release API — нет.
+2. CI на этом коммите зелёный: `gh run list -R <репозиторий> --workflow CI --commit <sha> --status success --limit 1`. Пусто — CI не зелёный или не прошёл, остановитесь. Release обоих репозиториев тоже не соберёт коммит без зелёного CI (шаг «CI passed on this commit»), но смотрите заранее, чтобы не ждать сборку зря.
 3. Образ уже собран? `docker manifest inspect ghcr.io/fedos2589/bookedup-api:<sha>` (для фронта `bookedup-web`): та же проверка, что в `deploy.sh`. Образ есть — шаг 4 пропускаем.
-4. Образа нет: `gh workflow run Release -R <репозиторий> --ref main`. Команда не возвращает id прогона и новый прогон появляется не сразу, поэтому ищите его по коммиту: `gh run list -R <репозиторий> --workflow Release --commit <sha> --event workflow_dispatch --limit 1 --json databaseId,status`. Пусто или не `queued`/`in_progress` — подождите несколько секунд и повторите. Затем `gh run watch <id> -R <репозиторий> --exit-status`. Не из `main` Release API падает, а Release фронта пропускается без сборки.
+4. Образа нет: `gh workflow run Release -R <репозиторий> --ref main`. Команда не возвращает id прогона и новый прогон появляется не сразу, поэтому ищите его по коммиту: `gh run list -R <репозиторий> --workflow Release --commit <sha> --event workflow_dispatch --limit 1 --json databaseId,status`. Пусто или не `queued`/`in_progress` — подождите несколько секунд и повторите. Затем `gh run watch <id> -R <репозиторий> --exit-status`. Не из `main` Release API падает, а Release фронта пропускается без сборки; красный CI роняет оба.
 5. sha образа = `<sha>`. `headSha` успешного прогона Release должен с ним совпасть; нет — остановитесь и спросите.
 
 ## 2. План и подтверждение
