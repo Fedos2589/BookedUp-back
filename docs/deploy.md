@@ -141,21 +141,9 @@ every container: do it at a quiet hour, like a reboot.
 - **SSH is lost:** Hetzner Console → the server → Rescue, or «Reset root password» and the web console.
 - **Certificates:** they live in the `caddy_data` volume. Never run `docker compose down -v` (it deletes the
   database too). Without the volume Caddy asks for new certificates, but Let's Encrypt limits how many.
-- **A forgotten owner password** (until the reset flow, P1, is deployed). The hash is scrypt in the
-  `$scrypt$ln=17,r=8,p=1$…` format, made by the API's own hasher; the password never goes into shell history:
-
-  ```bash
-  read -rs NEW_PASSWORD && export NEW_PASSWORD
-  hash=$(docker compose run --rm -T --no-deps -e NEW_PASSWORD --entrypoint node api --input-type=module -e "
-  import { PasswordHasher } from '@nestjs/authentication';
-  process.stdout.write(await new PasswordHasher().hash(process.env.NEW_PASSWORD));
-  ")
-  docker compose exec -T postgres psql -U bookedup -d bookedup -v ON_ERROR_STOP=1 -v email='owner@example.com' -v hash="$hash" <<'SQL'
-  UPDATE password_logins SET password_hash = :'hash', updated_at = now()
-    WHERE user_id = (SELECT id FROM users WHERE email = lower(:'email'));
-  DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = lower(:'email'));
-  SQL
-  unset NEW_PASSWORD
-  ```
-
-  `UPDATE 1` means it worked; the `DELETE` signs the account out everywhere.
+- **A forgotten password:** the user presses «Forgot password?» on the sign-in page and sets a new one through the
+  link in the letter (it lives an hour and works once). That needs email on the server: `RESEND_API_KEY` and
+  `MAIL_FROM` in `api.env` (R18 of the plan; how to get the key and the domain's DNS records — `docs/notifications.md`),
+  then `deploy/deploy.sh deploy@<ipv4>` (or `docker compose up -d api` on the server). Without them the API starts,
+  warns that email is off, and sends no letters, so the form does nothing visible. After the reset every session of
+  that user is signed out.
