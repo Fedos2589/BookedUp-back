@@ -18,8 +18,8 @@ const GLOBAL_TABLES = [
   'users',
   'password_logins',
   'sessions',
-  // A user's one-time reset link, found by its token's hash: no business, like `sessions`.
-  'password_resets',
+  // A user's mailed token (a reset link), found by its token's hash: no business, like `sessions`.
+  'email_tokens',
   'user_channels',
   'channel_link_tokens',
   // A client's phone proved through Telegram, not one business's client: one session works on every page (E7b D9).
@@ -848,27 +848,38 @@ describe('notifications (E9)', () => {
   });
 });
 
-describe('password_resets', () => {
-  const reset = (userId: string) => ({
+describe('email_tokens', () => {
+  const token = (userId: string, purpose = 'password-reset') => ({
+    id: `hash-${unique()}`,
+    purpose,
     userId,
-    tokenHash: `hash-${unique()}`,
+    email: 'a@example.com',
+    createdAt: new Date(),
     expiresAt: new Date(Date.now() + 3_600_000),
   });
 
   it('keep a token hash once', async () => {
     const user = await createUser();
-    const data = reset(user.id);
-    await prisma.passwordReset.create({ data });
+    const data = token(user.id);
+    await prisma.emailToken.create({ data });
 
-    await expect(prisma.passwordReset.create({ data: { ...data } })).rejects.toMatchObject({ code: 'P2002' });
+    await expect(prisma.emailToken.create({ data: { ...data } })).rejects.toMatchObject({ code: 'P2002' });
+  });
+
+  it('know two purposes', async () => {
+    const user = await createUser();
+
+    await expect(prisma.emailToken.create({ data: token(user.id, 'magic') })).rejects.toThrow(
+      /email_tokens_purpose_known/,
+    );
   });
 
   it('go away with the user', async () => {
     const user = await createUser();
-    const { id } = await prisma.passwordReset.create({ data: reset(user.id) });
+    const { id } = await prisma.emailToken.create({ data: token(user.id) });
 
     await prisma.user.delete({ where: { id: user.id } });
 
-    expect(await prisma.passwordReset.findUnique({ where: { id } })).toBeNull();
+    expect(await prisma.emailToken.findUnique({ where: { id } })).toBeNull();
   });
 });

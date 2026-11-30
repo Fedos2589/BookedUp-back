@@ -1,8 +1,4 @@
 import type { Locale } from '../account/locale.js';
-import { appLink } from '../common/app-link.js';
-
-// <appUrl>/reset-password/<token>
-export const passwordResetLink = (appUrl: string, token: string) => appLink(appUrl, `reset-password/${token}`);
 
 const LETTERS: Record<Locale, (link: string) => { subject: string; text: string }> = {
   en: (link) => ({
