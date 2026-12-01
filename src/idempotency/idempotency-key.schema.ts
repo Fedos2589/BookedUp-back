@@ -19,9 +19,13 @@ export function idempotencyKeyOf(header: string | undefined): string | undefined
   });
 }
 
-// How long a repeat that finds the first request still running waits before answering 409 `inProgress`, as the
-// `Retry-After` it is told (seconds).
-export const RETRY_AFTER_SECONDS = 5;
+// How long a repeat that finds the first request still running waits before answering 409 `inProgress`. It must
+// stay well under the 5 s Prisma gives an interactive transaction: the wait is inside that transaction, and the
+// repeat still has the booking itself to do if the first one rolled back.
+export const WAIT_MS = 3000;
+
+// What a repeat that gave up is told to wait before it tries again.
+export const RETRY_AFTER_SECONDS = WAIT_MS / 1000;
 
 // Only the controller can set a header on an error; that the first request is still running is the service's code.
 export function retryAfterIfInProgress(error: unknown, res: Response): void {

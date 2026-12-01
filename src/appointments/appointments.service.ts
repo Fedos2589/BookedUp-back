@@ -100,8 +100,21 @@ export class AppointmentsService {
   // Someone who came to a meeting without a booking: a seat in a meeting that has started today,
   // straight as DONE, and past `capacity` if need be — capacity limits booking ahead, not people
   // already in the room. Only today: a day gone by is rebuilt from today's schedule, not what was.
-  walkIn(actor: AuthUser, businessId: string, input: AppointmentInput, now: Date): Promise<AppointmentDto> {
-    return this.take(actor, businessId, input, now, 'walkIn');
+  walkIn(
+    actor: AuthUser,
+    businessId: string,
+    input: AppointmentInput,
+    now: Date,
+    idempotencyKey?: string,
+  ): Promise<AppointmentDto> {
+    return this.take(
+      actor,
+      businessId,
+      input,
+      now,
+      'walkIn',
+      idempotencyKey ? { key: idempotencyKey, body: input } : undefined,
+    );
   }
 
   // Two requests for one slot take turns on the lock of the staff row, and the second finds the slot

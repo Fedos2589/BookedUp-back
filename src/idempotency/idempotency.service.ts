@@ -2,11 +2,10 @@ import { ConflictException, Injectable, UnprocessableEntityException } from '@ne
 import { createHash } from 'node:crypto';
 
 import type { Prisma } from '../generated/prisma/client.js';
+import { WAIT_MS } from './idempotency-key.schema.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const KEPT_MS = 24 * 60 * 60 * 1000;
-// How long a second call with the same key waits for the first one to finish.
-const WAIT_MS = 5000;
 
 // Same value, same text: object keys are sorted, so `{a, b}` and `{b, a}` are one request.
 const canonical = (value: unknown): string =>

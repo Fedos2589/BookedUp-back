@@ -113,6 +113,30 @@ describe('POST appointments with an Idempotency-Key', () => {
     await book(body(0), '').expect(400);
   });
 
+  it('tells a repeat that finds the first request still running to retry after 3 seconds', async () => {
+    const { book, body, count, businessId } = await setUp();
+    const key = randomUUID();
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let taken!: () => void;
+    const hasKey = new Promise<void>((resolve) => (taken = resolve));
+    // The first request, as far as anyone else can tell: a transaction that holds the key and is not done.
+    const first = app.get(PrismaService).$transaction(async (tx) => {
+      await tx.$executeRaw`INSERT INTO idempotency_keys (business_id, key, body_hash) VALUES (${businessId}::uuid, ${key}, 'x')`;
+      taken();
+      await released;
+    });
+    await hasKey;
+
+    const second = await book(body(0), key).expect(409);
+    release();
+    await first;
+
+    expect(second.body).toMatchObject({ statusCode: 409, code: 'inProgress' });
+    expect(second.headers['retry-after']).toBe('3');
+    expect(await count()).toBe(0);
+  }, 20_000);
+
   it('still books without a key, as before', async () => {
     const { book, body, count } = await setUp();
 

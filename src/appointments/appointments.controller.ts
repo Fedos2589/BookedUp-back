@@ -88,12 +88,20 @@ export class AppointmentsController {
       "Not a meeting of the master at this time (code notFree), or the meeting has not started yet (code notStarted: book a seat instead); or the newClient cannot be made (code phoneTaken, with the holder's clientId, or notHolder)",
     schema: openApi(walkInConflictSchema),
   })
-  walkIn(
+  @ApiIdempotencyKey()
+  async walkIn(
     @CurrentUser() actor: AuthUser,
     @Param('businessId', uuid) businessId: string,
     @Body({ schema: walkInInput }) body: AppointmentInput,
+    @Headers('idempotency-key') rawKey: string | undefined,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<AppointmentDto> {
-    return this.appointments.walkIn(actor, businessId, body, new Date());
+    try {
+      return await this.appointments.walkIn(actor, businessId, body, new Date(), idempotencyKeyOf(rawKey));
+    } catch (error) {
+      retryAfterIfInProgress(error, res);
+      throw error;
+    }
   }
 
   @Get()

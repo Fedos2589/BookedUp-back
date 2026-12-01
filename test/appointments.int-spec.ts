@@ -553,6 +553,26 @@ describe('adding someone who came without a booking', () => {
     expect(res.body).toMatchObject({ clientId: olga.id, clientName: 'Olga', status: 'DONE' });
   });
 
+  it('adds them once to a meeting when the same request comes twice with an Idempotency-Key', async () => {
+    const { group, walkIn, owner, businessId } = await coach(3);
+    const olga = (
+      await http()
+        .post(`/businesses/${businessId}/clients`)
+        .set('Cookie', owner.cookie)
+        .send({ name: 'Olga', phone: phone() })
+        .expect(201)
+    ).body as { id: string };
+    const key = randomUUID();
+    const send = () =>
+      walkIn(today, { groupId: group, clientId: olga.id, newClient: undefined }).set('Idempotency-Key', key);
+
+    const first = await send().expect(201);
+    const second = await send().expect(201);
+
+    expect(second.body).toEqual(first.body);
+    expect(await app.get(PrismaService).appointment.count({ where: { businessId, clientId: olga.id } })).toBe(1);
+  });
+
   it('adds them over the places of a full meeting', async () => {
     const { businessId, staffId, walkIn } = await coach(1);
 
