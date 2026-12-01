@@ -11,7 +11,9 @@ import type { Env } from './config/env.js';
 async function bootstrap() {
   const app = configureApp(await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true }));
   app.useLogger(app.get(Logger));
-  app.enableShutdownHooks();
+  // useProcessExit: exit 0 after the hooks (by default Nest re-raises SIGTERM, so the exit code is 143) and the
+  // pino buffers are flushed.
+  app.enableShutdownHooks(undefined, { useProcessExit: true });
 
   // The front generates its API client from /api/docs-json (Orval).
   const document = SwaggerModule.createDocument(

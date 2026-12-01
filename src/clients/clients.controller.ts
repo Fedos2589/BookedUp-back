@@ -26,8 +26,8 @@ import {
   type ClientInput,
   type ClientsPageDto,
   type ClientsQuery,
-  type Paging,
-  pagingSchema,
+  type HistoryPaging,
+  historyPagingSchema,
   clientConflictSchema,
   clientInput,
   clientsPageSchema,
@@ -117,7 +117,7 @@ export class ClientsController {
     @CurrentUser() actor: AuthUser,
     @Param('businessId', uuid) businessId: string,
     @Param('clientId', uuid) clientId: string,
-    @Query({ schema: pagingSchema }) paging: Paging,
+    @Query({ schema: historyPagingSchema }) paging: HistoryPaging,
   ): Promise<ClientAppointmentsPageDto> {
     return this.clients.appointments(actor, businessId, clientId, paging);
   }
