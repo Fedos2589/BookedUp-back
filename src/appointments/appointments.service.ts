@@ -63,7 +63,9 @@ export const statusConflict = (code: 'badTransition' | 'notStarted', message: st
   new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
 
 // A request that may arrive twice: its key and the body the repeat is compared by.
-type Once = { key: string; body: unknown };
+// `meta` is kept with the answer and comes back with it: what the caller made up for this attempt and needs the same on a repeat.
+export type Once = { key: string; body: unknown; meta?: Prisma.InputJsonObject };
+export type Booked = { appointment: AppointmentDto; title: string | null; meta: Prisma.InputJsonObject | null };
 
 @Injectable()
 export class AppointmentsService {
@@ -144,8 +146,9 @@ export class AppointmentsService {
     input: SlotBooking & { manageTokenHash: string },
     now: Date,
     person: Person,
-  ): Promise<{ appointment: AppointmentDto; title: string | null }> {
-    return this.book(businessId, null, input, now, 'ahead', person);
+    once?: Once,
+  ): Promise<Booked> {
+    return this.book(businessId, null, input, now, 'ahead', person, once);
   }
 
   private async book(
@@ -164,7 +167,7 @@ export class AppointmentsService {
     mode: 'ahead' | 'walkIn',
     person: Person,
     once?: Once,
-  ): Promise<{ appointment: AppointmentDto; title: string | null }> {
+  ): Promise<Booked> {
     const groupId = seatGroup ?? null;
     const oneOffSessionId = seatSession ?? null;
     const { timeZone } = await this.prisma.business.findUniqueOrThrow({
@@ -218,7 +221,7 @@ export class AppointmentsService {
           });
         }
         // The stored answer of a key is what the caller gets back, so it is the JSON form.
-        return { appointment: withIsoTimes(created), title: slot.title };
+        return { appointment: withIsoTimes(created), title: slot.title, meta: once?.meta ?? null };
       };
       // The key goes first: a repeat must be answered before the checks, which would find its own booking.
       return await this.prisma.$transaction((tx) =>

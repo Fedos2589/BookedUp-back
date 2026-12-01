@@ -3,7 +3,15 @@ import { ConfigService } from '@nestjs/config';
 
 import type { Prisma } from '../generated/prisma/client.js';
 import type { MoveInput } from '../appointments/appointments.schema.js';
-import { AppointmentsService, isNotFree, notFree, statusConflict } from '../appointments/appointments.service.js';
+import {
+  AppointmentsService,
+  type Booked,
+  isNotFree,
+  notFree,
+  type Once,
+  statusConflict,
+} from '../appointments/appointments.service.js';
+import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { newRandomToken, hashRandomToken } from '../common/random-token.js';
 import type { Env } from '../config/env.js';
@@ -79,6 +87,7 @@ export class PublicBookingService {
     private readonly prisma: PrismaService,
     private readonly schedule: ScheduleService,
     private readonly appointments: AppointmentsService,
+    private readonly idempotency: IdempotencyService,
     private readonly clients: ClientsService,
     private readonly linkTokens: LinkTokensService,
     private readonly push: ClientPushService,
@@ -160,17 +169,27 @@ export class PublicBookingService {
   // The master asked for, or without one, the first free master in `orderMasters` order (one who gets taken
   // meanwhile is skipped). The answer is the same for a phone the business knows and for a new one. The limit
   // is counted in the booking's transaction, on the locked client, so two parallel bookings can't both pass it.
+  // With a key, a repeat from the same phone gets the first answer, the same manage link included: the token is kept
+  // with it for the day the key lives (IdempotencyService). The phone is part of what the repeat is compared by, so
+  // someone else's phone with the same key and body gets 422, not this booking's link.
   async book(
     slug: string,
     { staffId, ...input }: PublicBookingInput,
     client: ClientSession,
+    idempotencyKey?: string,
   ): Promise<PublicBookingResult> {
     const { id: businessId, timeZone } = await this.businessOf(slug);
     const now = new Date();
     const token = newRandomToken();
-    const masters = staffId ? [staffId] : await this.freeMasters(businessId, timeZone, input, now);
-    const attempt = (master: string) => this.bookWith(businessId, { ...input, staffId: master }, client, token, now);
-    let booked: Awaited<ReturnType<typeof attempt>> | undefined;
+    const once = idempotencyKey
+      ? { key: idempotencyKey, body: { ...input, staffId, phone: client.phone }, meta: { token } }
+      : undefined;
+    // A repeat is answered first: the slot its first request took is no longer free for the search below.
+    const first = once && (await this.idempotency.replayOf<Booked>(businessId, once.key, once.body));
+    const masters = first ? [] : staffId ? [staffId] : await this.freeMasters(businessId, timeZone, input, now);
+    const attempt = (master: string) =>
+      this.bookWith(businessId, { ...input, staffId: master }, client, token, now, once);
+    let booked: Booked | undefined = first;
     for (const master of masters) {
       try {
         booked = await attempt(master);
@@ -180,7 +199,9 @@ export class PublicBookingService {
       }
     }
     if (!booked) throw notFree();
-    const { appointment, title } = booked;
+    const { appointment, title, meta } = booked;
+    // A repeat's answer carries the first attempt's token.
+    const linkToken = typeof meta?.token === 'string' ? meta.token : token;
     const staff = await this.prisma.staff.findFirstOrThrow({
       where: { id: appointment.staffId, businessId },
       select: { name: true },
@@ -197,7 +218,7 @@ export class PublicBookingService {
         oneOffSessionId: appointment.oneOffSessionId,
       },
       phone: client.phone,
-      manageLink: manageLink(this.config.get('APP_URL', { infer: true }), slug, token),
+      manageLink: manageLink(this.config.get('APP_URL', { infer: true }), slug, linkToken),
     };
   }
 
@@ -399,6 +420,7 @@ export class PublicBookingService {
     client: ClientSession,
     token: string,
     now: Date,
+    once?: Once,
   ) {
     return this.appointments.bookOnline(
       businessId,
@@ -425,6 +447,7 @@ export class PublicBookingService {
         });
         return who;
       },
+      once,
     );
   }
 

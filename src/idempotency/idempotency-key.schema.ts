@@ -1,4 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
+import { ApiHeader, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { z } from 'zod';
 
 // The `Idempotency-Key` header: any string the client makes up (a UUID is typical), up to 255 characters.
@@ -20,3 +22,23 @@ export function idempotencyKeyOf(header: string | undefined): string | undefined
 // How long a repeat that finds the first request still running waits before answering 409 `inProgress`, as the
 // `Retry-After` it is told (seconds).
 export const RETRY_AFTER_SECONDS = 5;
+
+// Only the controller can set a header on an error; that the first request is still running is the service's code.
+export function retryAfterIfInProgress(error: unknown, res: Response): void {
+  if ((error as { response?: { code?: string } }).response?.code === 'inProgress') {
+    res.setHeader('Retry-After', RETRY_AFTER_SECONDS);
+  }
+}
+
+// Swagger for a route that takes the header: the header itself and the 422.
+export const ApiIdempotencyKey = () => (target: object, key: string | symbol, descriptor: PropertyDescriptor) => {
+  ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Any string up to 255 characters, new for each booking the person means to make. A repeat with the same key and body (a double click, a retry after a lost response) gets the first answer and books nothing more; the same key with another body is 422; while the first is still running the repeat waits, then 409 inProgress with Retry-After. Kept for 24 hours.',
+  })(target, key, descriptor);
+  ApiUnprocessableEntityResponse({
+    description: 'This Idempotency-Key was already used with another body (code idempotencyKeyReused)',
+  })(target, key, descriptor);
+};

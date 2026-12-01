@@ -128,7 +128,8 @@ export const bookAsClient = (
   app: INestApplication<App>,
   slug: string,
   body: { phone?: string } & Record<string, unknown>,
-) => new LazyBooking(app, slug, body);
+  headers: Record<string, string> = {},
+) => new LazyBooking(app, slug, body, headers);
 
 class LazyBooking implements PromiseLike<request.Response> {
   private readonly expected: number[] = [];
@@ -137,6 +138,7 @@ class LazyBooking implements PromiseLike<request.Response> {
     private readonly app: INestApplication<App>,
     private readonly slug: string,
     private readonly body: { phone?: string } & Record<string, unknown>,
+    private readonly headers: Record<string, string>,
   ) {}
 
   expect(status: number): this {
@@ -158,6 +160,7 @@ class LazyBooking implements PromiseLike<request.Response> {
     let req = request(this.app.getHttpServer())
       .post(`/public/businesses/${this.slug}/bookings`)
       .set('Cookie', session.cookie)
+      .set(this.headers)
       .send(rest);
     for (const status of this.expected) req = req.expect(status);
     return req;

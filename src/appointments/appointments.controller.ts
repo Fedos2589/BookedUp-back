@@ -5,13 +5,11 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
-  ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
-  ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -19,7 +17,7 @@ import { z } from 'zod';
 import type { AuthUser } from '../auth/auth-types.js';
 import { MemberOfBusiness } from '../business/business.policy.js';
 import { openApi, validationErrorSchema } from '../common/api-errors.js';
-import { idempotencyKeyOf, RETRY_AFTER_SECONDS } from '../idempotency/idempotency-key.schema.js';
+import { ApiIdempotencyKey, idempotencyKeyOf, retryAfterIfInProgress } from '../idempotency/idempotency-key.schema.js';
 import {
   type AppointmentDto,
   type AppointmentInput,
@@ -63,15 +61,7 @@ export class AppointmentsController {
       "The time is not a free slot of the master (code notFree: not a slot at all, or taken) or the meeting has no seat left (code full); or the newClient cannot be made (code phoneTaken, with the holder's clientId, or notHolder)",
     schema: openApi(bookingConflictSchema),
   })
-  @ApiHeader({
-    name: 'Idempotency-Key',
-    required: false,
-    description:
-      'Any string up to 255 characters, new for each booking the person means to make. A repeat with the same key and body (a double click, a retry after a lost response) gets the first answer and books nothing more; the same key with another body is 422. Kept for 24 hours.',
-  })
-  @ApiUnprocessableEntityResponse({
-    description: 'This Idempotency-Key was already used with another body (code idempotencyKeyReused)',
-  })
+  @ApiIdempotencyKey()
   async create(
     @CurrentUser() actor: AuthUser,
     @Param('businessId', uuid) businessId: string,
@@ -82,10 +72,7 @@ export class AppointmentsController {
     try {
       return await this.appointments.create(actor, businessId, body, new Date(), idempotencyKeyOf(rawKey));
     } catch (error) {
-      // Only the controller can set a header on an error; the code is the service's.
-      if ((error as { response?: { code?: string } }).response?.code === 'inProgress') {
-        res.setHeader('Retry-After', RETRY_AFTER_SECONDS);
-      }
+      retryAfterIfInProgress(error, res);
       throw error;
     }
   }
