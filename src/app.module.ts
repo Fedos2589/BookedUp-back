@@ -21,6 +21,7 @@ import { loggerOptions } from './logging.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { MembersModule } from './members/members.module.js';
 import { HealthModule } from './health/health.module.js';
+import { AdminModule } from './admin/admin.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PublicBookingModule } from './public-booking/public-booking.module.js';
@@ -90,6 +91,7 @@ import { StaffModule } from './staff/staff.module.js';
     PublicBookingModule,
     ClientSessionModule,
     NotificationsModule,
+    AdminModule,
     HealthModule,
   ],
   providers: [

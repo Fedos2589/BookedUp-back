@@ -58,3 +58,9 @@ The same bot also confirms a client's phone when they sign in on the booking pag
 | `bookedup_reminder_client`   | ru       | {{1}}: {{2}}, у {{3}}, {{4}}                                                                      | 4          |
 | `bookedup_channel_on_client` | en       | You're booked: {{1}}, with {{2}}, {{3}} ⏎ Manage your booking: {{4}} ⏎ You'll get reminders here. | 4          |
 | `bookedup_channel_on_client` | ru       | Вы записаны: {{1}}, у {{2}}, {{3}} ⏎ Управление записью: {{4}} ⏎ Сюда же придут напоминания.      | 4          |
+
+## Looking at the queue (Bull Board)
+
+With `ADMIN_PORT` set, the process serves Bull Board for the `notifications` queue on that port, apart from the API:
+failed jobs, their errors and retries. The main port has no board (`/api/admin/queues` → 404). Locally: `ADMIN_PORT=3001`
+in `.env`, then <http://localhost:3001/admin/queues>. On the server — `docs/deploy.md`.

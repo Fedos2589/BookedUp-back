@@ -16,6 +16,9 @@ const envSchema = z
     // The front's address, for the links the API hands out (an invitation: <APP_URL>/invite/<token>).
     // Required in production; elsewhere it defaults to the Vite dev server (below).
     APP_URL: z.url().optional(),
+    // Bull Board's port, apart from the API's. Unset: no board. In production compose publishes it on 127.0.0.1
+    // of the host only; look at it through an SSH tunnel (docs/deploy.md).
+    ADMIN_PORT: z.coerce.number().int().positive().optional(),
     // Whether this process runs the notifications queue (reminders and sending). One process is enough;
     // tests turn it off.
     NOTIFICATIONS_WORKER: z.stringbool().default(true),
