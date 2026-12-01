@@ -2,6 +2,7 @@ import type { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 
 import type { Env } from '../config/env.js';
+import type { IdempotencyService } from '../idempotency/idempotency.service.js';
 import type { ClientSessionPurgeService } from './client-session-purge.service.js';
 import type { LinkTokensService } from './link-tokens.service.js';
 import type { DispatcherService } from './dispatcher.service.js';
@@ -36,6 +37,12 @@ const setUp = (workerOn: boolean) => {
       return 0;
     }),
   };
+  const idempotency = {
+    purgeExpired: vi.fn(async () => {
+      calls.push('purge-idempotency');
+      return 0;
+    }),
+  };
   const queue = { upsertJobScheduler: vi.fn().mockResolvedValue(undefined) };
   const run = vi.fn().mockResolvedValue(undefined);
   const config = { get: vi.fn(() => workerOn) };
@@ -44,11 +51,12 @@ const setUp = (workerOn: boolean) => {
     dispatcher as unknown as DispatcherService,
     linkTokens as unknown as LinkTokensService,
     clientSessions as unknown as ClientSessionPurgeService,
+    idempotency as unknown as IdempotencyService,
     config as unknown as ConfigService<Env, true>,
     queue as unknown as Queue,
   );
   Object.defineProperty(processor, 'worker', { get: () => ({ run }) });
-  return { processor, calls, nows, queue, run, reminders, linkTokens, clientSessions };
+  return { processor, calls, nows, queue, run, reminders, linkTokens, clientSessions, idempotency };
 };
 
 describe('NotificationsProcessor', () => {
@@ -57,7 +65,7 @@ describe('NotificationsProcessor', () => {
 
     await processor.process();
 
-    expect(calls).toEqual(['reminders', 'purge', 'purge-client', 'dispatch']);
+    expect(calls).toEqual(['reminders', 'purge', 'purge-client', 'purge-idempotency', 'dispatch']);
     expect(nows[0]).toBe(nows[1]);
   });
 
@@ -67,7 +75,7 @@ describe('NotificationsProcessor', () => {
 
     await processor.process();
 
-    expect(calls).toEqual(['purge', 'purge-client', 'dispatch']);
+    expect(calls).toEqual(['purge', 'purge-client', 'purge-idempotency', 'dispatch']);
   });
 
   it('still dispatches when deleting expired link tokens fails', async () => {
@@ -76,7 +84,7 @@ describe('NotificationsProcessor', () => {
 
     await processor.process();
 
-    expect(calls).toEqual(['reminders', 'purge-client', 'dispatch']);
+    expect(calls).toEqual(['reminders', 'purge-client', 'purge-idempotency', 'dispatch']);
   });
 
   it('still dispatches when deleting expired client sign-ins fails', async () => {
@@ -85,7 +93,16 @@ describe('NotificationsProcessor', () => {
 
     await processor.process();
 
-    expect(calls).toEqual(['reminders', 'purge', 'dispatch']);
+    expect(calls).toEqual(['reminders', 'purge', 'purge-idempotency', 'dispatch']);
+  });
+
+  it('still dispatches when deleting expired idempotency keys fails', async () => {
+    const { processor, calls, idempotency } = setUp(true);
+    idempotency.purgeExpired.mockRejectedValueOnce(new Error('connection lost'));
+
+    await processor.process();
+
+    expect(calls).toEqual(['reminders', 'purge', 'purge-client', 'dispatch']);
   });
 
   it('puts the 30-second schedule in and starts the worker when it is on', async () => {
