@@ -247,7 +247,7 @@ describe('booking an hours slot', () => {
     expect(res.body).toMatchObject({ statusCode: 409, code: 'notFree' });
   });
 
-  it('gives one booking and one 409 to two requests for one slot at once', async () => {
+  it('gives one booking and nine 409 to ten requests for one slot at once', async () => {
     const { owner, businessId, staffId } = await setUp();
     const { startsAt, endsAt } = slot(2);
     const send = () =>
@@ -256,9 +256,12 @@ describe('booking an hours slot', () => {
         .set('Cookie', owner.cookie)
         .send(booking(staffId, startsAt, endsAt));
 
-    const statuses = (await Promise.all([send(), send()])).map((res) => res.status).sort((a, b) => a - b);
+    const responses = await Promise.all(Array.from({ length: 10 }, send));
 
-    expect(statuses).toEqual([201, 409]);
+    expect(responses.map((res) => res.status).sort((a, b) => a - b)).toEqual([201, ...Array(9).fill(409)]);
+    for (const res of responses.filter((r) => r.status === 409)) {
+      expect(res.body).toMatchObject({ statusCode: 409, code: 'notFree' });
+    }
     expect(await app.get(PrismaService).appointment.count({ where: { businessId, staffId } })).toBe(1);
   });
 
