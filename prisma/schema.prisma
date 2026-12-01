@@ -60,6 +60,7 @@ model Business {
   linkTokens             ChannelLinkToken[]
   notificationEvents     NotificationEvent[]
   notificationDeliveries NotificationDelivery[]
+  idempotencyKeys        IdempotencyKey[]
 
   @@map("businesses")
 }
@@ -397,6 +398,24 @@ enum AppointmentStatus {
   CANCELLED
 
   @@map("appointment_status")
+}
+
+/// A retried POST finds its first answer here instead of running again (`IdempotencyService`). The row is written in the
+/// same transaction as the thing it guards, so `response` is null only while that transaction is open.
+model IdempotencyKey {
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  key        String
+  /// SHA-256 of the request body: the same key with another body is a mistake, not a retry.
+  bodyHash   String   @map("body_hash")
+  response   Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, key])
+  @@index([createdAt])
+  @@map("idempotency_keys")
 }
 
 /// A client's booking with a master: an hours slot, or one seat in a group meeting or a
