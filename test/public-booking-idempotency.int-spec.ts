@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
+import { IdempotencyService } from '../src/idempotency/idempotency.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { bookAsClient, signUpOwner } from './helpers.js';
 import { createTestApp } from './test-app.js';
@@ -47,16 +48,24 @@ const setUp = async () => {
 };
 
 describe('POST public bookings with an Idempotency-Key', () => {
-  it('answers a double click with the same booking and the same manage link, and makes one booking', async () => {
+  it('answers a double click with the same booking, makes one, and gives the link of the last answer', async () => {
     const { book, body, count } = await setUp();
     const key = randomUUID();
 
     const first = await book(body(0), key).expect(201);
     const second = await book(body(0), key).expect(201);
 
-    expect(second.body).toEqual(first.body);
-    expect(first.body.manageLink).toMatch(/\/manage\/[\w-]{43}$/);
+    expect(second.body.booking).toEqual(first.body.booking);
     expect(await count()).toBe(1);
+    // A token is stored as a hash only, so the repeat has its own: the booking answers to the link it was last given.
+    const tokenOf = (res: { body: { manageLink: string } }) => res.body.manageLink.split('/').pop();
+    expect(tokenOf(second)).not.toBe(tokenOf(first));
+    await request(app.getHttpServer())
+      .get(`/public/bookings/${tokenOf(second)}`)
+      .expect(200);
+    await request(app.getHttpServer())
+      .get(`/public/bookings/${tokenOf(first)}`)
+      .expect(404);
   });
 
   it('answers two simultaneous requests with one booking and the same response', async () => {
@@ -66,7 +75,7 @@ describe('POST public bookings with an Idempotency-Key', () => {
     const [a, b] = await Promise.all([book(body(0), key), book(body(0), key)]);
 
     expect([a.status, b.status]).toEqual([201, 201]);
-    expect(b.body).toEqual(a.body);
+    expect(b.body.booking).toEqual(a.body.booking);
     expect(await count()).toBe(1);
   });
 
@@ -78,7 +87,22 @@ describe('POST public bookings with an Idempotency-Key', () => {
     const first = await book(anyMaster, key).expect(201);
     const second = await book(anyMaster, key).expect(201);
 
-    expect(second.body).toEqual(first.body);
+    expect(second.body.booking).toEqual(first.body.booking);
+    expect(await count()).toBe(1);
+  });
+
+  it('answers a repeat that looked for the key just before the first request committed', async () => {
+    const { book, body, count } = await setUp();
+    const key = randomUUID();
+    const anyMaster = { ...body(0), staffId: undefined };
+    const first = await book(anyMaster, key).expect(201);
+    // The repeat's first look at the key finds nothing; by the time it looks for a master the slot is taken.
+    const replayOf = vi.spyOn(app.get(IdempotencyService), 'replayOf').mockResolvedValueOnce(undefined);
+
+    const second = await book(anyMaster, key).expect(201);
+    replayOf.mockRestore();
+
+    expect(second.body.booking).toEqual(first.body.booking);
     expect(await count()).toBe(1);
   });
 

@@ -6,8 +6,9 @@ import type { App } from 'supertest/types.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
 import type { MemberRole } from '../src/generated/prisma/enums.js';
 import { addDays, isoWeekday, startOfDay, todayIn } from '../src/schedule/local-time.js';
+import { AppointmentsService } from '../src/appointments/appointments.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { createClient, memberOf as memberOfBusiness, signUpOwner } from './helpers.js';
+import { createClient, memberOf as memberOfBusiness, signUpOwner, userIdOf } from './helpers.js';
 import { createTestApp } from './test-app.js';
 
 let app: INestApplication<App>;
@@ -574,6 +575,62 @@ describe('adding someone who came without a booking', () => {
 
     expect(second.body).toEqual(first.body);
     expect(await app.get(PrismaService).appointment.count({ where: { businessId, clientId: olga.id } })).toBe(1);
+  });
+
+  it('does not take the key of a walk-in for a booking with the very same fields', async () => {
+    const { group, walkIn, owner, businessId, staffId } = await coach(3);
+    const olga = (
+      await http()
+        .post(`/businesses/${businessId}/clients`)
+        .set('Cookie', owner.cookie)
+        .send({ name: 'Olga', phone: phone() })
+        .expect(201)
+    ).body as { id: string };
+    const key = randomUUID();
+    const same = { groupId: group, clientId: olga.id };
+    await walkIn(today, { ...same, newClient: undefined })
+      .set('Idempotency-Key', key)
+      .expect(201);
+
+    const { startsAt, endsAt } = meetingOn(today);
+    const res = await http()
+      .post(appointmentsUrl(businessId))
+      .set('Cookie', owner.cookie)
+      .set('Idempotency-Key', key)
+      .send({ staffId, startsAt, endsAt, ...same });
+
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ code: 'idempotencyKeyReused' });
+  });
+
+  it('answers a repeat of the same walk-in after midnight with the first answer, not notFree', async () => {
+    const { group, owner, businessId, staffId } = await coach(3);
+    const olga = (
+      await http()
+        .post(`/businesses/${businessId}/clients`)
+        .set('Cookie', owner.cookie)
+        .send({ name: 'Olga', phone: phone() })
+        .expect(201)
+    ).body as { id: string };
+    const service = app.get(AppointmentsService);
+    const actor = { id: await userIdOf(app, owner.cookie), email: '', name: '' };
+    const { startsAt, endsAt } = meetingOn(today);
+    const input = {
+      staffId,
+      startsAt: new Date(startsAt),
+      endsAt: new Date(endsAt),
+      groupId: group,
+      clientId: olga.id,
+      note: null,
+    };
+    const key = randomUUID();
+    const now = new Date();
+    const first = await service.walkIn(actor, businessId, input, now, key);
+
+    // The same request, a day later by the business's clock: the day check must not run before the key.
+    const second = await service.walkIn(actor, businessId, input, new Date(now.getTime() + 24 * HOUR_MS), key);
+
+    expect(second).toEqual(first);
   });
 
   it('adds them over the places of a full meeting', async () => {

@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { ApiHeader, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import { openApi } from '../common/api-errors.js';
 import type { Response } from 'express';
 import { z } from 'zod';
 
@@ -19,10 +20,22 @@ export function idempotencyKeyOf(header: string | undefined): string | undefined
   });
 }
 
+// 422: the key was used for another request.
+const idempotencyKeyReusedSchema = z.object({
+  statusCode: z.literal(422),
+  error: z.literal('Unprocessable Entity'),
+  message: z.string(),
+  code: z.literal('idempotencyKeyReused'),
+});
+
 // How long a repeat that finds the first request still running waits before answering 409 `inProgress`. It must
 // stay well under the 5 s Prisma gives an interactive transaction: the wait is inside that transaction, and the
 // repeat still has the booking itself to do if the first one rolled back.
 export const WAIT_MS = 3000;
+
+// The time a booking transaction with a key is given: the wait for a first request, then the booking itself, which
+// a repeat has to do whole if the first one rolled back (Prisma's own 5 s counts from the transaction's start).
+export const TRANSACTION_MS = WAIT_MS + 5000;
 
 // What a repeat that gave up is told to wait before it tries again.
 export const RETRY_AFTER_SECONDS = WAIT_MS / 1000;
@@ -44,5 +57,6 @@ export const ApiIdempotencyKey = () => (target: object, key: string | symbol, de
   })(target, key, descriptor);
   ApiUnprocessableEntityResponse({
     description: 'This Idempotency-Key was already used with another body (code idempotencyKeyReused)',
+    schema: openApi(idempotencyKeyReusedSchema),
   })(target, key, descriptor);
 };

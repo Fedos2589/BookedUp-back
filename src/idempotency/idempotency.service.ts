@@ -54,8 +54,9 @@ export class IdempotencyService {
   ): Promise<T> {
     const bodyHash = hashOf(body);
     // $queryRaw, not `create`: a unique violation would abort the transaction, ON CONFLICT does not.
-    // The wait is for this insert only; the rest of the transaction has the default.
-    await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${waitMs}ms`}, true)`;
+    // The wait is for this insert only: the setting the transaction had comes back after it.
+    const [{ before }] = await tx.$queryRaw<[{ before: string }]>`
+      SELECT current_setting('lock_timeout') AS before, set_config('lock_timeout', ${`${waitMs}ms`}, true)`;
     let inserted: { id: string }[];
     try {
       inserted = await tx.$queryRaw<{ id: string }[]>`
@@ -74,7 +75,7 @@ export class IdempotencyService {
       }
       throw error;
     }
-    await tx.$executeRaw`SELECT set_config('lock_timeout', '0', true)`;
+    await tx.$executeRaw`SELECT set_config('lock_timeout', ${before}, true)`;
 
     if (inserted.length === 0) {
       const stored = await tx.idempotencyKey.findUniqueOrThrow({

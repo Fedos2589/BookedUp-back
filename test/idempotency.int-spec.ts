@@ -128,6 +128,19 @@ describe('IdempotencyService', () => {
     expect(await first).toBe('slow');
   });
 
+  it('gives the lock wait the transaction had back after the key is taken', async () => {
+    const businessId = await newBusiness();
+
+    const after = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('lock_timeout', '7s', true)`;
+      await idempotency.run(tx, businessId, newKey(), {}, async () => 1);
+      return (await tx.$queryRaw<[{ lock_timeout: string }]>`SELECT current_setting('lock_timeout') AS lock_timeout`)[0]
+        .lock_timeout;
+    });
+
+    expect(after).toBe('7s');
+  });
+
   it('forgets keys older than a day and keeps the newer ones', async () => {
     const businessId = await newBusiness();
     const [old, recent] = [newKey(), newKey()];

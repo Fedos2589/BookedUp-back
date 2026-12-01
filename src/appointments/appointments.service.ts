@@ -6,6 +6,7 @@ import type { AuthUser } from '../auth/auth-types.js';
 import { BusinessPolicy } from '../business/business.policy.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { TRANSACTION_MS } from '../idempotency/idempotency-key.schema.js';
 import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { recordEvent } from '../notifications/notification-events.js';
 import { violatedExclusion } from '../prisma/unique-violation.js';
@@ -63,9 +64,8 @@ export const statusConflict = (code: 'badTransition' | 'notStarted', message: st
   new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
 
 // A request that may arrive twice: its key and the body the repeat is compared by.
-// `meta` is kept with the answer and comes back with it: what the caller made up for this attempt and needs the same on a repeat.
-export type Once = { key: string; body: unknown; meta?: Prisma.InputJsonObject };
-export type Booked = { appointment: AppointmentDto; title: string | null; meta: Prisma.InputJsonObject | null };
+export type Once = { key: string; body: unknown };
+export type Booked = { appointment: AppointmentDto; title: string | null };
 
 @Injectable()
 export class AppointmentsService {
@@ -93,7 +93,7 @@ export class AppointmentsService {
       input,
       now,
       'ahead',
-      idempotencyKey ? { key: idempotencyKey, body: input } : undefined,
+      idempotencyKey ? { key: idempotencyKey, body: { route: 'create', input } } : undefined,
     );
   }
 
@@ -113,7 +113,7 @@ export class AppointmentsService {
       input,
       now,
       'walkIn',
-      idempotencyKey ? { key: idempotencyKey, body: input } : undefined,
+      idempotencyKey ? { key: idempotencyKey, body: { route: 'walkIn', input } } : undefined,
     );
   }
 
@@ -189,11 +189,12 @@ export class AppointmentsService {
     });
     // A slot belongs to the day it starts, on the business's clock.
     const date = dateOfWall(wallAt(timeZone, startsAt.getTime()));
-    if (mode === 'walkIn' && date !== todayIn(timeZone, now)) throw notFree();
     // Booking ahead is offered what is still to come; a walk-in, the whole day it came on.
     const notBefore = mode === 'walkIn' ? new Date(startOfDay(timeZone, date)) : now;
     try {
       const booking = async (tx: Prisma.TransactionClient) => {
+        // Inside, after the key: a repeat after midnight is answered, not judged by the new day.
+        if (mode === 'walkIn' && date !== todayIn(timeZone, now)) throw notFree();
         await tx.$queryRaw`SELECT 1 FROM staff WHERE id = ${staffId}::uuid AND business_id = ${businessId}::uuid FOR UPDATE`;
         const slot = await this.findSlot(
           tx,
@@ -234,11 +235,12 @@ export class AppointmentsService {
           });
         }
         // The stored answer of a key is what the caller gets back, so it is the JSON form.
-        return { appointment: withIsoTimes(created), title: slot.title, meta: once?.meta ?? null };
+        return { appointment: withIsoTimes(created), title: slot.title };
       };
       // The key goes first: a repeat must be answered before the checks, which would find its own booking.
-      return await this.prisma.$transaction((tx) =>
-        once ? this.idempotency.run(tx, businessId, once.key, once.body, () => booking(tx)) : booking(tx),
+      return await this.prisma.$transaction(
+        (tx) => (once ? this.idempotency.run(tx, businessId, once.key, once.body, () => booking(tx)) : booking(tx)),
+        once ? { timeout: TRANSACTION_MS } : undefined,
       );
     } catch (error) {
       if (violatedExclusion(error) === 'Appointment') throw notFree();
