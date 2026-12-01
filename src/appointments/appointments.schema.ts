@@ -97,9 +97,9 @@ export const bookingConflictSchema = z.object({
   error: z.literal('Conflict'),
   message: z.string(),
   code: z
-    .enum(['notFree', 'full', ...clientConflictCode.options])
+    .enum(['notFree', 'full', ...clientConflictCode.options, 'inProgress'])
     .describe(
-      'notFree: no such slot or taken; full: every seat of the meeting is taken; phoneTaken / notHolder: the newClient, as when creating a client',
+      'notFree: no such slot or taken; full: every seat of the meeting is taken; phoneTaken / notHolder: the newClient, as when creating a client; inProgress: the first request with this Idempotency-Key is still running, retry after `Retry-After` seconds',
     ),
   clientId: z.uuid().optional().describe('With phoneTaken: the holder of the phone'),
 });

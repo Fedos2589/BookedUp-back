@@ -6,6 +6,7 @@ import type { AuthUser } from '../auth/auth-types.js';
 import { BusinessPolicy } from '../business/business.policy.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { recordEvent } from '../notifications/notification-events.js';
 import { violatedExclusion } from '../prisma/unique-violation.js';
 import { addDays, dateOfWall, type LocalDate, startOfDay, todayIn, wallAt } from '../schedule/local-time.js';
@@ -61,6 +62,9 @@ export type Person = (
 export const statusConflict = (code: 'badTransition' | 'notStarted', message: string) =>
   new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
 
+// A request that may arrive twice: its key and the body the repeat is compared by.
+type Once = { key: string; body: unknown };
+
 @Injectable()
 export class AppointmentsService {
   constructor(
@@ -69,11 +73,26 @@ export class AppointmentsService {
     private readonly schedule: ScheduleService,
     private readonly policy: BusinessPolicy,
     private readonly clients: ClientsService,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   // Books exactly one free slot of the master, ahead of its start.
-  create(actor: AuthUser, businessId: string, input: AppointmentInput, now: Date): Promise<AppointmentDto> {
-    return this.take(actor, businessId, input, now, 'ahead');
+  // With a key, a repeat of the same request gets the first answer instead of booking again (IdempotencyService).
+  create(
+    actor: AuthUser,
+    businessId: string,
+    input: AppointmentInput,
+    now: Date,
+    idempotencyKey?: string,
+  ): Promise<AppointmentDto> {
+    return this.take(
+      actor,
+      businessId,
+      input,
+      now,
+      'ahead',
+      idempotencyKey ? { key: idempotencyKey, body: input } : undefined,
+    );
   }
 
   // Someone who came to a meeting without a booking: a seat in a meeting that has started today,
@@ -101,6 +120,7 @@ export class AppointmentsService {
     }: AppointmentInput,
     now: Date,
     mode: 'ahead' | 'walkIn',
+    once?: Once,
   ): Promise<AppointmentDto> {
     await this.staff.authorizeChangeOf(actor, businessId, staffId);
     const { appointment } = await this.book(
@@ -111,6 +131,7 @@ export class AppointmentsService {
       mode,
       // The person, found or made in this transaction: neither is left if the slot turns out taken.
       (tx) => this.clients.resolveForBooking(tx, businessId, newClient ? { newClient } : { clientId: clientId! }),
+      once,
     );
     return appointment;
   }
@@ -142,6 +163,7 @@ export class AppointmentsService {
     now: Date,
     mode: 'ahead' | 'walkIn',
     person: Person,
+    once?: Once,
   ): Promise<{ appointment: AppointmentDto; title: string | null }> {
     const groupId = seatGroup ?? null;
     const oneOffSessionId = seatSession ?? null;
@@ -155,7 +177,7 @@ export class AppointmentsService {
     // Booking ahead is offered what is still to come; a walk-in, the whole day it came on.
     const notBefore = mode === 'walkIn' ? new Date(startOfDay(timeZone, date)) : now;
     try {
-      const { created, title } = await this.prisma.$transaction(async (tx) => {
+      const booking = async (tx: Prisma.TransactionClient) => {
         await tx.$queryRaw`SELECT 1 FROM staff WHERE id = ${staffId}::uuid AND business_id = ${businessId}::uuid FOR UPDATE`;
         const slot = await this.findSlot(
           tx,
@@ -195,9 +217,13 @@ export class AppointmentsService {
             startsAt,
           });
         }
-        return { created, title: slot.title };
-      });
-      return { appointment: withIsoTimes(created), title };
+        // The stored answer of a key is what the caller gets back, so it is the JSON form.
+        return { appointment: withIsoTimes(created), title: slot.title };
+      };
+      // The key goes first: a repeat must be answered before the checks, which would find its own booking.
+      return await this.prisma.$transaction((tx) =>
+        once ? this.idempotency.run(tx, businessId, once.key, once.body, () => booking(tx)) : booking(tx),
+      );
     } catch (error) {
       if (violatedExclusion(error) === 'Appointment') throw notFree();
       throw error;
