@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // Where a keyset page stops: the sort key of the last row and its id, to break ties. The client gets it as an
 // opaque string and sends it back; we decode it once, at the edge, so a bad one is a 400 and not a 500.
-const position = z.object({ startsAt: z.coerce.date(), id: z.string().min(1).max(64) });
+const position = z.object({ startsAt: z.coerce.date(), id: z.uuid() });
 export type CursorPosition = z.infer<typeof position>;
 
 export const cursorOf = ({ startsAt, id }: CursorPosition): string =>

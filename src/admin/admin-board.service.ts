@@ -28,6 +28,7 @@ export class AdminBoardService implements OnApplicationBootstrap, OnApplicationS
 
   async onApplicationBootstrap(): Promise<void> {
     const port = this.config.get('ADMIN_PORT', { infer: true });
+    const host = this.config.get('ADMIN_HOST', { infer: true });
     if (port === undefined) return;
 
     const adapter = new ExpressAdapter();
@@ -37,16 +38,17 @@ export class AdminBoardService implements OnApplicationBootstrap, OnApplicationS
 
     this.server = await new Promise<Server>((resolve, reject) => {
       const server = admin
-        .listen(port)
+        .listen(port, host)
         .once('listening', () => resolve(server))
         .once('error', reject);
     });
-    this.logger.log(`Bull Board on port ${port}`);
+    this.logger.log(`Bull Board on ${host}:${port}`);
   }
 
   async onApplicationShutdown(): Promise<void> {
     const server = this.server;
     if (!server) return;
+    this.server = undefined;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }

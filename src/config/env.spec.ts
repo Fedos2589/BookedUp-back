@@ -15,6 +15,8 @@ describe('validateEnv', () => {
       SESSION_COOKIE_SECURE: true,
       APP_URL: 'http://localhost:5173',
       NOTIFICATIONS_WORKER: true,
+      // The board has no password: closed to the network unless someone opens it.
+      ADMIN_HOST: '127.0.0.1',
     });
   });
 

@@ -454,6 +454,10 @@ describe("a client's bookings", () => {
 
       expect((await page({ limit: 5 })).nextCursor).toBeUndefined();
       await bad('garbage').expect(400);
+      // Decodes fine, but its id is no uuid: Postgres would refuse it, and that is a 500.
+      await bad(
+        Buffer.from(JSON.stringify({ startsAt: '2030-01-01T00:00:00Z', id: 'x' })).toString('base64url'),
+      ).expect(400);
     });
   });
 

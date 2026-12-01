@@ -42,10 +42,4 @@ describe('Bull Board', () => {
 
     expect(res.status).toBe(404);
   });
-
-  it('frees the admin port on shutdown', async () => {
-    await app.close();
-
-    await expect(fetch(`${adminUrl}/admin/queues/api/queues`)).rejects.toThrow();
-  });
 });

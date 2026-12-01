@@ -46,6 +46,8 @@ services:
       SESSION_COOKIE_SECURE: 'true'
       NOTIFICATIONS_WORKER: 'true'
       ADMIN_PORT: 3001
+      # inside the container: otherwise the published port reaches nothing
+      ADMIN_HOST: 0.0.0.0
       DATABASE_URL: postgresql://bookedup:${POSTGRES_PASSWORD}@postgres:5432/bookedup?schema=public
       REDIS_URL: redis://redis:6379
     # Bull Board: 127.0.0.1 of the host only, so Docker doesn't open it to the internet (see docs/deploy.md)
