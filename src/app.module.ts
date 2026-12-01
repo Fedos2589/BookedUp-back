@@ -1,9 +1,10 @@
+import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
 import { BullModule } from '@nestjs/bullmq';
 import { Logger, Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 
@@ -19,7 +20,7 @@ import { type Env, validateEnv } from './config/env.js';
 import { loggerOptions } from './logging.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { MembersModule } from './members/members.module.js';
-import { HealthController } from './health/health.controller.js';
+import { HealthModule } from './health/health.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PublicBookingModule } from './public-booking/public-booking.module.js';
@@ -89,11 +90,12 @@ import { StaffModule } from './staff/staff.module.js';
     PublicBookingModule,
     ClientSessionModule,
     NotificationsModule,
+    HealthModule,
   ],
-  controllers: [HealthController],
   providers: [
     // Request bodies and params are validated by the zod schemas on their decorators. Here,
     // not in main.ts, so every way of starting the app (tests included) gets it.
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_PIPE, useValue: new StandardSchemaValidationPipe() },
     // In the root module, so it runs before the authentication guard: guessed cookies count too.
     { provide: APP_GUARD, useClass: ThrottlerGuard },

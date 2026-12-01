@@ -47,6 +47,7 @@ export class StaffService {
         const body: StaffConflict = {
           statusCode: 409,
           error: 'Conflict',
+          code: 'conflict',
           message: 'This member already has a schedule',
           field: 'userId',
         };

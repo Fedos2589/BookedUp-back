@@ -177,6 +177,7 @@ export class InvitationsService {
           const body: InvitationSignUpConflict = {
             statusCode: 409,
             error: 'Conflict',
+            code: 'conflict',
             message: 'This email is already registered',
             field: 'email',
           };

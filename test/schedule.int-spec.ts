@@ -412,6 +412,7 @@ describe('the groups of a master', () => {
     ).expect(409);
     expect(res.body).toEqual({
       statusCode: 409,
+      code: 'conflict',
       error: 'Conflict',
       message: 'Overlaps «Football, kids 7–10»',
       field: 'startMinute',

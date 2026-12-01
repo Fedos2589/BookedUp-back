@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { Options } from 'pino-http';
 import { stdSerializers } from 'pino-http';
 
@@ -32,8 +34,20 @@ function serializeRequest(req: Parameters<typeof stdSerializers.req>[0]): Serial
   return logged;
 }
 
+// The caller's X-Request-Id, if it is short and plain (it lands in every log line, so no spaces or control
+// characters); otherwise a new UUID. Echoed in the response, so a user can quote it and we find the lines.
+const SAFE_REQUEST_ID = /^[\w.:-]{1,100}$/;
+
+const genReqId: NonNullable<Options['genReqId']> = (req, res) => {
+  const sent = req.headers['x-request-id'];
+  const id = typeof sent === 'string' && SAFE_REQUEST_ID.test(sent) ? sent : randomUUID();
+  res.setHeader('X-Request-Id', id);
+  return id;
+};
+
 export function loggerOptions(env: Env['NODE_ENV']): Options {
   return {
+    genReqId,
     serializers: { req: serializeRequest },
     redact: { paths: ['res.headers["set-cookie"]'], censor: '[redacted]' },
     ...(env === 'development'

@@ -24,7 +24,12 @@ describe('API (e2e)', () => {
     await app.close();
   });
 
-  it('GET /health answers ok', () => {
-    return request(app.getHttpServer()).get('/health').expect(200).expect({ status: 'ok' });
+  // No database here, and Redis may or may not run on the machine: what matters is that the app boots and
+  // /health, public, tells which dependency is down. 200 with both up is covered by the unit spec.
+  it('GET /health answers without signing in and names the dependencies', async () => {
+    const res = await request(app.getHttpServer()).get('/health');
+    expect([200, 503]).toContain(res.status);
+    expect(res.body.details).toHaveProperty('database');
+    expect(res.body.details).toHaveProperty('redis');
   });
 });

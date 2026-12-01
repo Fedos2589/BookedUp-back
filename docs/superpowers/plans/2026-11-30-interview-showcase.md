@@ -18,9 +18,9 @@ Source: the user's list of 12 ideas (2026-11-30). Checked against the code the s
 
 ## Decisions (2026-11-30, the user's, don't re-ask)
 
-Taking: #1 (10 parallel requests), #4 Idempotency-Key, #5 error filter + request id, #6 EXPLAIN ANALYZE, #10 Terminus
+Taking: #1 (10 parallel requests), #4 Idempotency-Key, #5 error filter + request id, #10 Terminus
 health + shutdown, #11 cursor pagination, Bull Board.
-Not taking: Prisma extension for `businessId` (stays as a story about trade-offs), #7 Stripe (no Stripe in Georgia;
+Not taking: #6 EXPLAIN ANALYZE (S6, skipped 2026-12-01), Prisma extension for `businessId` (stays as a story about trade-offs), #7 Stripe (no Stripe in Georgia;
 the Paddle webhook comes with E11), #8 refresh tokens, #9 zero-downtime migration (when a real rename comes).
 
 ## Tasks
@@ -79,7 +79,10 @@ Each task = one session, one branch, a few files, a check. Order is by value; ta
 - Do: `genReqId` takes `X-Request-Id` or makes a UUID, sets the response header; pino-http puts it on each line.
 - Check: spec on the options; hit `/health` and see the same id in header and log.
 
-### S6 Index measurements
+### S6 Index measurements — SKIPPED (2026-12-01, the user's decision)
+
+Not doing it: no product need at this scale (thousands of rows, not 100k), and a lot of effort for the story alone.
+Don't pick it up again unless a real slow query shows up.
 
 - Files: new `docs/performance.md`; a migration only if a measurement shows a missing index.
 - Do: seed ~100k appointments in a scratch database; `EXPLAIN (ANALYZE, BUFFERS)` for (a) master's week schedule,
@@ -134,4 +137,4 @@ Each task = one session, one branch, a few files, a check. Order is by value; ta
 
 ## Order
 
-S1 → S2 → S3 (the best story), S4 → S5, S6, S7 → S8, S9, S10. Stories to rehearse are in the user's list (item «Расскажешь»).
+S1 → S2 → S3 (the best story), S4 → S5, S7 → S8, S9, S10. Stories to rehearse are in the user's list (item «Расскажешь»).
