@@ -7,6 +7,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { violatedUniqueConstraint } from '../prisma/unique-violation.js';
 import { withIsoTimes } from '../schedule/db-values.js';
+import { cursorOf } from '../common/cursor.js';
 import type { ClientAppointmentsPageDto } from './client-appointments.schema.js';
 import type {
   ClientCardDto,
@@ -14,7 +15,7 @@ import type {
   ClientInput,
   ClientPatch,
   ClientsPageDto,
-  Paging,
+  HistoryPaging,
   ClientsQuery,
 } from './clients.schema.js';
 
@@ -128,24 +129,32 @@ export class ClientsService {
     actor: AuthUser,
     businessId: string,
     id: string,
-    { limit, offset }: Paging,
+    { limit, offset, cursor }: HistoryPaging,
   ): Promise<ClientAppointmentsPageDto> {
     if (!(await this.prisma.client.findFirst({ where: { id, businessId }, select: { id: true } }))) {
       throw new NotFoundException();
     }
     const seeAll = await this.policy.seeAllBookings(actor, businessId);
     const where = { businessId, clientId: id, ...(!seeAll && { staff: { userId: actor.id } }) };
-    const [items, total] = await Promise.all([
+    // Keyset: rows after the cursor in the order of orderBy (startsAt desc, id desc).
+    const after = cursor && {
+      OR: [{ startsAt: { lt: cursor.startsAt } }, { startsAt: cursor.startsAt, id: { lt: cursor.id } }],
+    };
+    const [rows, total] = await Promise.all([
       this.prisma.appointment.findMany({
-        where,
+        where: { ...where, ...after },
         select: appointmentSelect,
         orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
-        take: limit,
-        skip: offset,
+        // One more than asked: only to know there is a next page.
+        take: limit + 1,
+        skip: cursor ? 0 : offset,
       }),
       this.prisma.appointment.count({ where }),
     ]);
-    return { items: items.map(withIsoTimes), total };
+    const items = rows.slice(0, limit);
+    const last = items.at(-1);
+    const nextCursor = rows.length > limit && last ? cursorOf({ startsAt: last.startsAt, id: last.id }) : undefined;
+    return { items: items.map(withIsoTimes), nextCursor, total };
   }
 
   // Past bookings keep what was written on them (clientName, clientPhone): only the card changes.

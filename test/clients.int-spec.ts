@@ -380,6 +380,83 @@ describe("a client's bookings", () => {
     });
   });
 
+  describe('by cursor', () => {
+    const setUpHistory = async () => {
+      const { owner, businessId, holder } = await setUp();
+      const olga = await holder('Olga');
+      const prisma = app.get(PrismaService);
+      // A master each: two bookings of one master at one moment are what the database refuses.
+      const book = async (startsAt: Date) => {
+        const staff = await prisma.staff.create({ data: { businessId, name: 'Mine' } });
+        return prisma.appointment.create({
+          data: {
+            businessId,
+            staffId: staff.id,
+            clientId: olga.id,
+            startsAt,
+            endsAt: new Date(startsAt.getTime() + 1000),
+            status: 'DONE',
+            clientName: 'Olga',
+            clientPhone: olga.phone,
+          },
+        });
+      };
+      const url = `${clientsUrl(businessId)}/${olga.id}/appointments`;
+      const page = async (query: object) =>
+        (await http().get(url).query(query).set('Cookie', owner.cookie).expect(200)).body as {
+          items: { id: string }[];
+          nextCursor?: string;
+        };
+      const bad = (cursor: string) => http().get(url).query({ cursor }).set('Cookie', owner.cookie);
+      return { book, page, bad };
+    };
+
+    it('walks 3 pages of equal startsAt with no gaps and no repeats', async () => {
+      const { book, page } = await setUpHistory();
+      const sameTime = new Date(Date.UTC(2030, 0, 5, 10));
+      // Five at one moment plus one earlier: ties are the hard part.
+      const made = await Promise.all([1, 2, 3, 4, 5].map(() => book(sameTime)));
+      const earlier = await book(new Date(Date.UTC(2030, 0, 4, 10)));
+
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      let pages = 0;
+      do {
+        const res = await page({ limit: 2, ...(cursor && { cursor }) });
+        seen.push(...res.items.map((each) => each.id));
+        cursor = res.nextCursor;
+        pages += 1;
+      } while (cursor);
+
+      expect(pages).toBe(3);
+      expect(seen).toHaveLength(6);
+      expect(new Set(seen).size).toBe(6);
+      expect(seen.at(-1)).toBe(earlier.id);
+      expect(new Set(seen.slice(0, 5))).toEqual(new Set(made.map((each) => each.id)));
+    });
+
+    it('does not repeat a row on page 2 when a booking appears after page 1', async () => {
+      const { book, page } = await setUpHistory();
+      for (const day of [1, 2, 3, 4]) await book(new Date(Date.UTC(2030, 0, day, 10)));
+
+      const first = await page({ limit: 2 });
+      await book(new Date(Date.UTC(2030, 0, 9, 10)));
+      const second = await page({ limit: 2, cursor: first.nextCursor });
+
+      const ids = new Set(first.items.map((each) => each.id));
+      expect(second.items).toHaveLength(2);
+      expect(second.items.every((each) => !ids.has(each.id))).toBe(true);
+    });
+
+    it('has no nextCursor on the last page, and 400 for a broken cursor', async () => {
+      const { book, page, bad } = await setUpHistory();
+      await book(new Date(Date.UTC(2030, 0, 1, 10)));
+
+      expect((await page({ limit: 5 })).nextCursor).toBeUndefined();
+      await bad('garbage').expect(400);
+    });
+  });
+
   it("answers 404 for another business's client", async () => {
     const { owner, businessId } = await setUp();
     const stranger = await setUp();

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { cursorSchema } from '../common/cursor.js';
+
 // Blank (or missing, or null) is no value: a form sends «» for an empty field.
 export const blankIsNone = (max: number) =>
   z
@@ -96,3 +98,11 @@ export const clientConflictSchema = z.object({
 
 export const pagingSchema = z.object(pagingQuery);
 export type Paging = z.infer<typeof pagingSchema>;
+
+// The history also pages by cursor: from the `nextCursor` of the last page, with no gaps or repeats when a
+// booking is added meanwhile. With a cursor `offset` is ignored.
+export const historyPagingSchema = z.object({
+  ...pagingQuery,
+  cursor: cursorSchema.optional().describe('`nextCursor` of the previous page'),
+});
+export type HistoryPaging = z.infer<typeof historyPagingSchema>;
