@@ -127,6 +127,14 @@ docker compose restart api
 docker compose ps
 ```
 
+**Queue board (Bull Board).** `api` serves it on port 3001, and compose publishes that port on the server's
+`127.0.0.1` only, so it is not reachable from the internet and Caddy knows nothing about it. There is no password: the
+network is the protection. The board has retry/clean buttons that change data, so keep it off the main port. To look:
+
+```bash
+ssh -L 3001:localhost:3001 deploy@<server>    # then open http://localhost:3001/admin/queues
+```
+
 Cookies and secrets are redacted in the logs, but they still hold IP addresses: don't keep copies.
 
 **Reboot.** Security updates install by themselves but never reboot. When `/var/run/reboot-required` exists:

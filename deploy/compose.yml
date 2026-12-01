@@ -9,7 +9,8 @@ x-service: &service
       max-size: 10m
       max-file: '5'
 
-# Only `web` publishes ports: Docker-published ports bypass ufw.
+# Only `web` publishes ports to the world (Docker-published ports bypass ufw); `api` publishes the Bull Board port
+# on the host's loopback only.
 services:
   postgres:
     <<: *service
@@ -44,8 +45,12 @@ services:
       TRUST_PROXY: 1
       SESSION_COOKIE_SECURE: 'true'
       NOTIFICATIONS_WORKER: 'true'
+      ADMIN_PORT: 3001
       DATABASE_URL: postgresql://bookedup:${POSTGRES_PASSWORD}@postgres:5432/bookedup?schema=public
       REDIS_URL: redis://redis:6379
+    # Bull Board: 127.0.0.1 of the host only, so Docker doesn't open it to the internet (see docs/deploy.md)
+    ports:
+      - '127.0.0.1:3001:3001'
     # only this file: .env holds the backup keys, which must not reach the API
     env_file: api.env
     healthcheck:
