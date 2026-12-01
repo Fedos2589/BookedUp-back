@@ -80,3 +80,42 @@ describe('log redaction', () => {
     expect(logs).toContain('"url":"/public/businesses/some-slug/slots"');
   });
 });
+
+describe('request id', () => {
+  const header = async (headers: Record<string, string> = {}) => {
+    const logs = await logsOfRequest('/', headers);
+    return { logs };
+  };
+
+  it('uses the X-Request-Id of the caller on the log line', async () => {
+    const { logs } = await header({ 'X-Request-Id': 'abc-123' });
+
+    expect(logs).toContain('"id":"abc-123"');
+  });
+
+  it('makes a UUID when there is none, or the one sent is not safe to log', async () => {
+    for (const sent of [
+      {} as Record<string, string>,
+      { 'X-Request-Id': 'x'.repeat(200) },
+      { 'X-Request-Id': 'bad id with spaces' },
+    ]) {
+      const { logs } = await header(sent);
+      expect(logs).toMatch(/"id":"[0-9a-f-]{36}"/);
+    }
+  });
+
+  it('answers with the same id in the X-Request-Id header', async () => {
+    const response = await request(createRequestIdServer()).get('/').set('X-Request-Id', 'abc-123').expect(200);
+    expect(response.headers['x-request-id']).toBe('abc-123');
+    const generated = await request(createRequestIdServer()).get('/').expect(200);
+    expect(generated.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+function createRequestIdServer() {
+  const logger = pinoHttp({ ...loggerOptions('production'), level: 'silent', transport: undefined });
+  return createServer((req, res) => {
+    logger(req, res);
+    res.end('ok');
+  });
+}
