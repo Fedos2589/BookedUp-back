@@ -19,9 +19,17 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Redis for the tests that need a real queue (Bull Board); same image as deploy/compose.yml.
+    services:
+      redis:
+        image: redis:7.4.12-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      # Read by prisma.config.ts on install (prisma generate) and by the e2e app; nothing
-      # connects to them. Integration tests start their own Postgres (Testcontainers).
+      # DATABASE_URL is read by prisma.config.ts on install (prisma generate) and by the e2e app; nothing
+      # connects to it. Integration tests start their own Postgres (Testcontainers), but use this Redis.
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
       REDIS_URL: redis://localhost:6379
     steps:
