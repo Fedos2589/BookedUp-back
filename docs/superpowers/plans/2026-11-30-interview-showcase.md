@@ -36,18 +36,32 @@ Each task = one session, one branch, a few files, a check. Order is by value; ta
 ### S2 Idempotency-Key — storage
 
 - Files: `prisma/schema.prisma`, a new migration, `src/idempotency/` (service + spec).
-- Do: table `IdempotencyKey` (`businessId`, `key`, `bodyHash`, `status`, `response` json, `createdAt`), unique
-  `(businessId, key)`; service `run(key, body, fn)`: first call runs `fn` and stores the response; same key + same
-  body → stored response; same key + other body → 422; row expires after 24 h (cleanup in the existing job).
-  Concurrent same-key calls: the second waits or gets 409 «in progress» (decide in the task, write why).
-- Check: unit spec of the service + an int spec for the unique race.
+- Do: table `IdempotencyKey` (`businessId`, `key`, `bodyHash`, `response` json, `createdAt`), unique
+  `(businessId, key)`; service `run(tx, key, body, fn)` works inside the caller's transaction (the booking's one in
+  `take`), not its own: first call runs `fn` and stores the response; same key + same body → stored response; same
+  key + other body → 422; row expires after 24 h (cleanup in the existing job).
+- Concurrent same-key calls (decided 2026-12-01): **the second waits, and Postgres does the waiting.** The key row is
+  inserted first in the booking transaction with `INSERT … ON CONFLICT (businessId, key) DO NOTHING RETURNING`
+  (`$queryRaw`: a unique violation would abort the transaction, `ON CONFLICT` does not). A second insert of the same
+  key blocks on the unique index until the first transaction ends: commit → it reads the stored response and returns
+  it (a double click gets the same 201 twice); rollback → it runs itself. Key, booking and response commit together,
+  so there is no `IN_PROGRESS` status, no stuck keys after a crash, no window between booking and stored response.
+  `SET LOCAL lock_timeout` (≈5 s) bounds the wait; on timeout → 409 `inProgress` with `Retry-After`.
+  Not «409 in progress at once» (Stripe-style): it needs a separate commit of an `IN_PROGRESS` row, cleanup of stuck
+  ones, and shows an error on a double click.
+- Check: unit spec of the service + an int spec for the race: two concurrent calls with one key → one booking, both
+  get the same response.
 
 ### S3 Idempotency-Key — wire into booking
 
-- Depends on S2. Files: `src/appointments/appointments.controller.ts`, `src/public-booking/public-booking.controller.ts`,
-  their schema/swagger, `test/` new spec.
-- Do: optional `Idempotency-Key` header on `POST appointments` and `POST public/businesses/:slug/bookings`
-  (public: key scoped by business; the business-side one by `businessId`). Document the header in Swagger.
+- Depends on S2. Files: `src/appointments/appointments.controller.ts` + `appointments.service.ts` (`take`),
+  `src/public-booking/public-booking.controller.ts` + its service, their schema/swagger, `test/` new spec.
+- Do: optional `Idempotency-Key` header (length-capped) on `POST appointments` and
+  `POST public/businesses/:slug/bookings` (public: key scoped by business; the business-side one by `businessId`). The
+  controller passes the key down; the service calls `run(tx, …)` inside the booking transaction (see S2). Document
+  the header in Swagger, and 409 `inProgress`.
+- If the public booking does not go through `take`'s transaction, and wiring it in grows the task — stop and split
+  (business side first, public second).
 - Check: int tests — double click gives one booking and the same response; retry after a «lost» response; same key,
   other body → 422. `npm run test:int`.
 
@@ -88,18 +102,35 @@ Each task = one session, one branch, a few files, a check. Order is by value; ta
 
 ### S9 Bull Board
 
-- Files: `package.json`, `src/app.module.ts` or a new `src/admin/` module, `docs/notifications.md`.
-- Do: mount Bull Board for the notifications queue. It must not be reachable by the public: decide in the task
-  (a separate port / behind Caddy basic auth / only in development) and document it. Failed jobs visible.
-- Check: a failing job shows in the board locally; unauthenticated request in production config is refused.
+- Files: `package.json` (`@bull-board/api`, `@bull-board/express`), `src/main.ts` (or a small `src/admin/` it calls),
+  `src/config/env.ts` + `.env.example` (`ADMIN_PORT`), `deploy/compose.yml`, `docs/notifications.md`, `docs/deploy.md`.
+- Do (decided 2026-12-01): **a separate port, not reachable from the internet, opened through an SSH tunnel.** A
+  second small HTTP server with Bull Board on `ADMIN_PORT` for the notifications queue; in `deploy/compose.yml` the port
+  is published on `127.0.0.1` of the host only; to look: `ssh -L 3001:localhost:3001 <server>`. The main port has no
+  board, so Caddy (`/api/*`) can't reach it. Why: protection by the network — no password to leak, and no need to
+  bypass our session guard and CSRF (`@bull-board/nestjs` is express middleware, Nest guards don't cover it, and the
+  board has retry/clean buttons that change data). Not Caddy `basic_auth` (only if the board is wanted from a phone
+  without SSH); not «only in development» (the board is for production). Failed jobs visible.
+- Check: a failing job shows in the board locally; `/api/admin/queues` on the main port → 404; the port is not
+  published beyond `127.0.0.1` in `deploy/compose.yml`.
 
 ### S10 Cursor pagination
 
-- Files: `src/appointments/appointments.service.ts` + controller + schema (list endpoint), `src/common/` cursor helper (+ spec).
-- Do: `?cursor=&limit=` with `limit` capped; order `(startsAt, id)` (already in the query); response
-  `{ items, nextCursor }`; opaque cursor. Check with the front first: a change of the list's shape breaks the
-  generated client — add the cursor as optional and keep old callers working, or coordinate a front task.
-- Check: int test over 3 pages with equal `startsAt` — no gaps, no repeats.
+- Endpoint (decided 2026-12-01): **`GET clients/:clientId/appointments`** (the client's history), not
+  `GET appointments`: that one is the calendar's `from..to` range (`useCalendarData`, `BookingModal`, `useMoveBooking`
+  on the front) and needs the whole week at once — paging it would only break the calendar. The history is already
+  `{ items, total }`, newest first `(startsAt desc, id desc)`, offset-paged, and the front reads it with
+  `useInfiniteQuery` and `offset += limit` (`src/pages/clients/useClientHistory.ts`). Offset is really wrong here: a new
+  booking at the top shifts the pages, and the feed shows repeats.
+- Files: `src/clients/clients.service.ts` (`appointments`), `src/clients/clients.controller.ts`,
+  `src/clients/client-appointments.schema.ts` + the paging query schema, `src/common/` cursor helper (+ spec).
+- Do: optional `cursor` in the query, `nextCursor` in the response (opaque, encodes `(startsAt, id)` of the last
+  row; keyset `where` on the pair in the same order as `orderBy`); `limit` stays capped. **No breaking change:**
+  `offset` and `total` stay for now, the old client works as before, the generated type just gains a field.
+- Front follow-up (BookedUp-front, a separate small task): in `useClientHistory.ts` `initialPageParam: undefined`,
+  `getNextPageParam: (last) => last.nextCursor`, query by `cursor`. After it lands — a back task removes `offset`.
+- Check: int test over 3 pages with equal `startsAt` — no gaps, no repeats; and a booking added between page 1 and
+  page 2 does not repeat a row on page 2.
 
 ## Order
 
