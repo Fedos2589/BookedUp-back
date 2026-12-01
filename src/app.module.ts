@@ -1,9 +1,10 @@
+import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
 import { BullModule } from '@nestjs/bullmq';
 import { Logger, Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 
@@ -94,6 +95,7 @@ import { StaffModule } from './staff/staff.module.js';
   providers: [
     // Request bodies and params are validated by the zod schemas on their decorators. Here,
     // not in main.ts, so every way of starting the app (tests included) gets it.
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_PIPE, useValue: new StandardSchemaValidationPipe() },
     // In the root module, so it runs before the authentication guard: guessed cookies count too.
     { provide: APP_GUARD, useClass: ThrottlerGuard },
