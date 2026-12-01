@@ -20,7 +20,7 @@ import { type Env, validateEnv } from './config/env.js';
 import { loggerOptions } from './logging.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { MembersModule } from './members/members.module.js';
-import { HealthController } from './health/health.controller.js';
+import { HealthModule } from './health/health.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PublicBookingModule } from './public-booking/public-booking.module.js';
@@ -90,8 +90,8 @@ import { StaffModule } from './staff/staff.module.js';
     PublicBookingModule,
     ClientSessionModule,
     NotificationsModule,
+    HealthModule,
   ],
-  controllers: [HealthController],
   providers: [
     // Request bodies and params are validated by the zod schemas on their decorators. Here,
     // not in main.ts, so every way of starting the app (tests included) gets it.
