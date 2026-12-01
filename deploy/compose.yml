@@ -48,6 +48,8 @@ services:
       REDIS_URL: redis://redis:6379
     # only this file: .env holds the backup keys, which must not reach the API
     env_file: api.env
+    # SIGTERM: the worker finishes the job in hand, then the queue, Redis and Prisma close; docker's default 10 s is tight.
+    stop_grace_period: 30s
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://localhost:3000/health']
       interval: 10s

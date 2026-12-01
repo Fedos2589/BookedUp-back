@@ -127,6 +127,10 @@ docker compose restart api
 docker compose ps
 ```
 
+**Stopping.** `docker compose stop/restart api` sends SIGTERM: Nest runs the shutdown hooks — the notifications worker
+finishes the job in hand (`onModuleDestroy`), then the queue, Redis and Prisma close — and the process exits 0.
+`stop_grace_period: 30s` in `compose.yml` is the time before SIGKILL; a job cut off by it is retried by BullMQ.
+
 Cookies and secrets are redacted in the logs, but they still hold IP addresses: don't keep copies.
 
 **Reboot.** Security updates install by themselves but never reboot. When `/var/run/reboot-required` exists:
