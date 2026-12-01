@@ -23,14 +23,15 @@ export class HealthController {
   ) {}
 
   @Get()
-  @HealthCheck()
+  // Not terminus's own Swagger entry: it would replace the schemas below.
+  @HealthCheck({ swaggerDocumentation: false })
   @ApiOkResponse({ description: 'The API, Postgres and Redis answer', schema: openApi(healthSchema) })
   @ApiServiceUnavailableResponse({ description: 'Postgres or Redis does not answer', schema: openApi(healthSchema) })
   check() {
     return this.health.check([
       () => this.dependency.check('database', () => this.prisma.$queryRaw`SELECT 1`),
-      // BullMQ keeps its Redis client to itself; a count of the jobs is a round trip to the same Redis.
-      () => this.dependency.check('redis', () => this.queue.getJobCounts()),
+      // BullMQ keeps its Redis client to itself; the count of waiting jobs is one cheap round trip to the same Redis.
+      () => this.dependency.check('redis', () => this.queue.getWaitingCount()),
     ]);
   }
 }

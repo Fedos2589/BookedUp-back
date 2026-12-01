@@ -5,6 +5,7 @@ import { z } from 'zod';
 export const validationErrorSchema = z.object({
   statusCode: z.literal(400),
   error: z.string(),
+  code: z.literal('badRequest'),
   message: z.array(z.string()),
 });
 
@@ -13,6 +14,7 @@ export const conflictErrorSchema = <const F extends readonly [string, ...string[
   z.object({
     statusCode: z.literal(409),
     error: z.literal('Conflict'),
+    code: z.literal('conflict'),
     message: z.string(),
     field: z.enum(fields),
   });

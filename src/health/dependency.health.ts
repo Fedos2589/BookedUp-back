@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { HealthIndicatorService } from '@nestjs/terminus';
 
 // How long a dependency may take to answer before it counts as down: deploy.sh and the load balancer wait for this.
@@ -8,6 +8,8 @@ export const CHECK_TIMEOUT_MS = 1500;
 // Not terminus's PrismaHealthIndicator: it asks the database for a MongoDB command first.
 @Injectable()
 export class DependencyHealthIndicator {
+  private readonly logger = new Logger(DependencyHealthIndicator.name);
+
   constructor(private readonly indicators: HealthIndicatorService) {}
 
   async check(key: string, probe: () => Promise<unknown>, timeoutMs = CHECK_TIMEOUT_MS) {
@@ -19,7 +21,9 @@ export class DependencyHealthIndicator {
       });
       await Promise.race([probe(), timeout]);
       return session.up();
-    } catch {
+    } catch (error) {
+      // The answer says only `down` (it is public); the reason is for the log.
+      this.logger.warn({ err: error }, `${key} is down`);
       return session.down();
     } finally {
       clearTimeout(timer);

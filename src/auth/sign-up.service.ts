@@ -51,6 +51,7 @@ export class SignUpService {
         const body: SignUpConflict = {
           statusCode: 409,
           error: 'Conflict',
+          code: 'conflict',
           message: field === 'email' ? 'This email is already registered' : 'This address is already taken',
           field,
         };

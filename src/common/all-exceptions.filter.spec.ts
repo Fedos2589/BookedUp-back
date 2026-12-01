@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { errorBody } from './all-exceptions.filter.js';
 
@@ -46,5 +46,22 @@ describe('errorBody', () => {
         body: { statusCode: 500, error: 'Internal Server Error', message: 'Internal server error', code: 'internal' },
       });
     }
+  });
+
+  it('gives a plain 503 its own code', () => {
+    expect(errorBody(new ServiceUnavailableException()).body).toMatchObject({
+      statusCode: 503,
+      code: 'serviceUnavailable',
+    });
+  });
+
+  it('hands the answer of /health through as terminus built it', () => {
+    const health = {
+      status: 'error',
+      info: {},
+      error: { redis: { status: 'down' } },
+      details: { redis: { status: 'down' } },
+    };
+    expect(errorBody(new ServiceUnavailableException(health))).toEqual({ status: 503, body: health });
   });
 });

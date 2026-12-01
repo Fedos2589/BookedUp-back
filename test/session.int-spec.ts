@@ -151,7 +151,10 @@ describe('sessions', () => {
   });
 
   it('keeps /health public', async () => {
-    await http().get('/health').expect(200);
+    // Redis is not in the integration setup, so 503 is fine; 401 is not.
+    const res = await http().get('/health');
+    expect(res.status).not.toBe(401);
+    expect(res.body.details.database).toEqual({ status: 'up' });
   });
 });
 

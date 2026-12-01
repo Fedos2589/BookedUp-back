@@ -1,13 +1,12 @@
-import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TerminusModule } from '@nestjs/terminus';
 
-import { NOTIFICATIONS_QUEUE } from '../notifications/notifications.processor.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { HealthController } from './health.controller.js';
 import { DependencyHealthIndicator } from './dependency.health.js';
 
 @Module({
-  imports: [TerminusModule, BullModule.registerQueue({ name: NOTIFICATIONS_QUEUE })],
+  imports: [TerminusModule, NotificationsModule],
   controllers: [HealthController],
   providers: [DependencyHealthIndicator],
 })

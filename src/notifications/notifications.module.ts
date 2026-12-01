@@ -63,6 +63,7 @@ import { RemindersService } from './reminders.service.js';
     ClientNotificationsService,
   ],
   exports: [
+    BullModule,
     ChannelRegistry,
     DispatcherService,
     RemindersService,

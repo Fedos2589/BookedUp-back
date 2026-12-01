@@ -19,6 +19,7 @@ const BY_STATUS: Record<number, string> = {
   409: 'conflict',
   422: 'unprocessable',
   429: 'tooManyRequests',
+  503: 'serviceUnavailable',
 };
 
 const titled = (status: number) =>
@@ -35,6 +36,9 @@ const body = (status: number, message: string | string[], rest: Record<string, u
   ...rest,
 });
 
+const isHealthResult = (response: object): response is ErrorBody =>
+  'status' in response && 'details' in response && 'info' in response;
+
 // One body for every error: { statusCode, error, message, code, …what the service added (field, clientId) }.
 // Pure, so the cases are tested without an HTTP server.
 export function errorBody(exception: unknown): { status: number; body: ErrorBody } {
@@ -42,6 +46,8 @@ export function errorBody(exception: unknown): { status: number; body: ErrorBody
     const status = exception.getStatus();
     const response = exception.getResponse();
     if (typeof response === 'string') return { status, body: body(status, response) };
+    // The answer of @nestjs/terminus (Postgres or Redis down) has its own, documented shape: not an error envelope.
+    if (isHealthResult(response)) return { status, body: response };
     const { message, ...rest } = response as { message?: string | string[] };
     return { status, body: body(status, message ?? titled(status), rest) };
   }
@@ -61,11 +67,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost) {
     const { status, body } = errorBody(exception);
-    if (status >= 500 || !(exception instanceof HttpException)) {
-      // The real cause stays in the log (key `err`), never in the response.
-      this.logger.error({ err: exception }, 'Unhandled exception');
-    }
+    // Only what errorBody turned into a 500 is a bug of ours; a 503 from /health or a P2002 made a 409 is not.
+    // The real cause stays in the log (key `err`), never in the response.
+    if (status === 500) this.logger.error({ err: exception }, 'Unhandled exception');
     const { httpAdapter } = this.httpAdapterHost;
-    httpAdapter.reply(host.switchToHttp().getResponse(), body, status);
+    const response = host.switchToHttp().getResponse();
+    if (httpAdapter.isHeadersSent(response)) return httpAdapter.end(response);
+    httpAdapter.reply(response, body, status);
   }
 }

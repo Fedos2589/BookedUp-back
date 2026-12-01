@@ -82,13 +82,8 @@ describe('log redaction', () => {
 });
 
 describe('request id', () => {
-  const header = async (headers: Record<string, string> = {}) => {
-    const logs = await logsOfRequest('/', headers);
-    return { logs };
-  };
-
   it('uses the X-Request-Id of the caller on the log line', async () => {
-    const { logs } = await header({ 'X-Request-Id': 'abc-123' });
+    const logs = await logsOfRequest('/', { 'X-Request-Id': 'abc-123' });
 
     expect(logs).toContain('"id":"abc-123"');
   });
@@ -99,7 +94,7 @@ describe('request id', () => {
       { 'X-Request-Id': 'x'.repeat(200) },
       { 'X-Request-Id': 'bad id with spaces' },
     ]) {
-      const { logs } = await header(sent);
+      const logs = await logsOfRequest('/', sent);
       expect(logs).toMatch(/"id":"[0-9a-f-]{36}"/);
     }
   });
