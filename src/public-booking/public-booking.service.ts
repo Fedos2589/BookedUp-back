@@ -3,7 +3,15 @@ import { ConfigService } from '@nestjs/config';
 
 import type { Prisma } from '../generated/prisma/client.js';
 import type { MoveInput } from '../appointments/appointments.schema.js';
-import { AppointmentsService, isNotFree, notFree, statusConflict } from '../appointments/appointments.service.js';
+import {
+  AppointmentsService,
+  type Booked,
+  isNotFree,
+  notFree,
+  type Once,
+  statusConflict,
+} from '../appointments/appointments.service.js';
+import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { newRandomToken, hashRandomToken } from '../common/random-token.js';
 import type { Env } from '../config/env.js';
@@ -79,6 +87,7 @@ export class PublicBookingService {
     private readonly prisma: PrismaService,
     private readonly schedule: ScheduleService,
     private readonly appointments: AppointmentsService,
+    private readonly idempotency: IdempotencyService,
     private readonly clients: ClientsService,
     private readonly linkTokens: LinkTokensService,
     private readonly push: ClientPushService,
@@ -160,17 +169,28 @@ export class PublicBookingService {
   // The master asked for, or without one, the first free master in `orderMasters` order (one who gets taken
   // meanwhile is skipped). The answer is the same for a phone the business knows and for a new one. The limit
   // is counted in the booking's transaction, on the locked client, so two parallel bookings can't both pass it.
+  // With a key, a repeat from the same phone gets the first answer (IdempotencyService). The link is not part of
+  // what is kept: a token is only stored as a hash, so a repeat makes its own token and the booking takes it over
+  // (the link of the first answer stops working). The phone is part of what the repeat is compared by, so someone
+  // else's phone with the same key and body gets 422, not this booking.
   async book(
     slug: string,
     { staffId, ...input }: PublicBookingInput,
     client: ClientSession,
+    idempotencyKey?: string,
   ): Promise<PublicBookingResult> {
     const { id: businessId, timeZone } = await this.businessOf(slug);
     const now = new Date();
     const token = newRandomToken();
-    const masters = staffId ? [staffId] : await this.freeMasters(businessId, timeZone, input, now);
-    const attempt = (master: string) => this.bookWith(businessId, { ...input, staffId: master }, client, token, now);
-    let booked: Awaited<ReturnType<typeof attempt>> | undefined;
+    const once = idempotencyKey
+      ? { key: idempotencyKey, body: { route: 'public', ...input, staffId, phone: client.phone } }
+      : undefined;
+    // A repeat is answered first: the slot its first request took is no longer free for the search below.
+    const first = once && (await this.idempotency.replayOf<Booked>(businessId, once.key, once.body));
+    const masters = first ? [] : staffId ? [staffId] : await this.freeMasters(businessId, timeZone, input, now);
+    const attempt = (master: string) =>
+      this.bookWith(businessId, { ...input, staffId: master }, client, token, now, once);
+    let booked: Booked | undefined = first;
     for (const master of masters) {
       try {
         booked = await attempt(master);
@@ -179,8 +199,11 @@ export class PublicBookingService {
         if (!isNotFree(error)) throw error;
       }
     }
+    // The first request may have committed between the look at the key and the search for a master.
+    if (!booked && once) booked = await this.idempotency.replayOf<Booked>(businessId, once.key, once.body);
     if (!booked) throw notFree();
     const { appointment, title } = booked;
+    if (once) await this.takeOver(businessId, appointment.id, token);
     const staff = await this.prisma.staff.findFirstOrThrow({
       where: { id: appointment.staffId, businessId },
       select: { name: true },
@@ -199,6 +222,16 @@ export class PublicBookingService {
       phone: client.phone,
       manageLink: manageLink(this.config.get('APP_URL', { infer: true }), slug, token),
     };
+  }
+
+  // The link this response carries is the one that works: a repeat's answer comes from the stored one, whose
+  // booking has the first request's token hash. For a first answer the hash is already this token's: nothing changes.
+  private async takeOver(businessId: string, id: string, token: string): Promise<void> {
+    const manageTokenHash = hashRandomToken(token);
+    await this.prisma.appointment.updateMany({
+      where: { id, businessId, NOT: { manageTokenHash } },
+      data: { manageTokenHash },
+    });
   }
 
   // The bookings the session's phone may act on at this business: its own and its dependents' (clients whose
@@ -399,6 +432,7 @@ export class PublicBookingService {
     client: ClientSession,
     token: string,
     now: Date,
+    once?: Once,
   ) {
     return this.appointments.bookOnline(
       businessId,
@@ -425,6 +459,7 @@ export class PublicBookingService {
         });
         return who;
       },
+      once,
     );
   }
 

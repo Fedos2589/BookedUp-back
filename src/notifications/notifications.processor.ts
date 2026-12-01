@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 
 import type { Env } from '../config/env.js';
+import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { ClientSessionPurgeService } from './client-session-purge.service.js';
 import { LinkTokensService } from './link-tokens.service.js';
 import { DispatcherService } from './dispatcher.service.js';
@@ -25,6 +26,7 @@ export class NotificationsProcessor extends WorkerHost implements OnApplicationB
     private readonly dispatcher: DispatcherService,
     private readonly linkTokens: LinkTokensService,
     private readonly clientSessions: ClientSessionPurgeService,
+    private readonly idempotency: IdempotencyService,
     private readonly config: ConfigService<Env, true>,
     @InjectQueue(NOTIFICATIONS_QUEUE) private readonly queue: Queue,
   ) {
@@ -60,6 +62,11 @@ export class NotificationsProcessor extends WorkerHost implements OnApplicationB
       await this.clientSessions.purgeExpired(now);
     } catch (err) {
       this.logger.error({ err }, 'Deleting expired client sign-ins failed');
+    }
+    try {
+      await this.idempotency.purgeExpired(now);
+    } catch (err) {
+      this.logger.error({ err }, 'Deleting expired idempotency keys failed');
     }
     await this.dispatcher.dispatch(now);
   }

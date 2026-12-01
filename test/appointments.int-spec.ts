@@ -6,8 +6,9 @@ import type { App } from 'supertest/types.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
 import type { MemberRole } from '../src/generated/prisma/enums.js';
 import { addDays, isoWeekday, startOfDay, todayIn } from '../src/schedule/local-time.js';
+import { AppointmentsService } from '../src/appointments/appointments.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { createClient, memberOf as memberOfBusiness, signUpOwner } from './helpers.js';
+import { createClient, memberOf as memberOfBusiness, signUpOwner, userIdOf } from './helpers.js';
 import { createTestApp } from './test-app.js';
 
 let app: INestApplication<App>;
@@ -247,7 +248,7 @@ describe('booking an hours slot', () => {
     expect(res.body).toMatchObject({ statusCode: 409, code: 'notFree' });
   });
 
-  it('gives one booking and one 409 to two requests for one slot at once', async () => {
+  it('gives one booking and nine 409 to ten requests for one slot at once', async () => {
     const { owner, businessId, staffId } = await setUp();
     const { startsAt, endsAt } = slot(2);
     const send = () =>
@@ -256,9 +257,12 @@ describe('booking an hours slot', () => {
         .set('Cookie', owner.cookie)
         .send(booking(staffId, startsAt, endsAt));
 
-    const statuses = (await Promise.all([send(), send()])).map((res) => res.status).sort((a, b) => a - b);
+    const responses = await Promise.all(Array.from({ length: 10 }, send));
 
-    expect(statuses).toEqual([201, 409]);
+    expect(responses.map((res) => res.status).sort((a, b) => a - b)).toEqual([201, ...Array(9).fill(409)]);
+    for (const res of responses.filter((r) => r.status === 409)) {
+      expect(res.body).toMatchObject({ statusCode: 409, code: 'notFree' });
+    }
     expect(await app.get(PrismaService).appointment.count({ where: { businessId, staffId } })).toBe(1);
   });
 
@@ -551,6 +555,82 @@ describe('adding someone who came without a booking', () => {
     const res = await walkIn(today, { groupId: group, clientId: olga.id, newClient: undefined }).expect(201);
 
     expect(res.body).toMatchObject({ clientId: olga.id, clientName: 'Olga', status: 'DONE' });
+  });
+
+  it('adds them once to a meeting when the same request comes twice with an Idempotency-Key', async () => {
+    const { group, walkIn, owner, businessId } = await coach(3);
+    const olga = (
+      await http()
+        .post(`/businesses/${businessId}/clients`)
+        .set('Cookie', owner.cookie)
+        .send({ name: 'Olga', phone: phone() })
+        .expect(201)
+    ).body as { id: string };
+    const key = randomUUID();
+    const send = () =>
+      walkIn(today, { groupId: group, clientId: olga.id, newClient: undefined }).set('Idempotency-Key', key);
+
+    const first = await send().expect(201);
+    const second = await send().expect(201);
+
+    expect(second.body).toEqual(first.body);
+    expect(await app.get(PrismaService).appointment.count({ where: { businessId, clientId: olga.id } })).toBe(1);
+  });
+
+  it('does not take the key of a walk-in for a booking with the very same fields', async () => {
+    const { group, walkIn, owner, businessId, staffId } = await coach(3);
+    const olga = (
+      await http()
+        .post(`/businesses/${businessId}/clients`)
+        .set('Cookie', owner.cookie)
+        .send({ name: 'Olga', phone: phone() })
+        .expect(201)
+    ).body as { id: string };
+    const key = randomUUID();
+    const same = { groupId: group, clientId: olga.id };
+    await walkIn(today, { ...same, newClient: undefined })
+      .set('Idempotency-Key', key)
+      .expect(201);
+
+    const { startsAt, endsAt } = meetingOn(today);
+    const res = await http()
+      .post(appointmentsUrl(businessId))
+      .set('Cookie', owner.cookie)
+      .set('Idempotency-Key', key)
+      .send({ staffId, startsAt, endsAt, ...same });
+
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ code: 'idempotencyKeyReused' });
+  });
+
+  it('answers a repeat of the same walk-in after midnight with the first answer, not notFree', async () => {
+    const { group, owner, businessId, staffId } = await coach(3);
+    const olga = (
+      await http()
+        .post(`/businesses/${businessId}/clients`)
+        .set('Cookie', owner.cookie)
+        .send({ name: 'Olga', phone: phone() })
+        .expect(201)
+    ).body as { id: string };
+    const service = app.get(AppointmentsService);
+    const actor = { id: await userIdOf(app, owner.cookie), email: '', name: '' };
+    const { startsAt, endsAt } = meetingOn(today);
+    const input = {
+      staffId,
+      startsAt: new Date(startsAt),
+      endsAt: new Date(endsAt),
+      groupId: group,
+      clientId: olga.id,
+      note: null,
+    };
+    const key = randomUUID();
+    const now = new Date();
+    const first = await service.walkIn(actor, businessId, input, now, key);
+
+    // The same request, a day later by the business's clock: the day check must not run before the key.
+    const second = await service.walkIn(actor, businessId, input, new Date(now.getTime() + 24 * HOUR_MS), key);
+
+    expect(second).toEqual(first);
   });
 
   it('adds them over the places of a full meeting', async () => {

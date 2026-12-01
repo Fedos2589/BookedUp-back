@@ -46,7 +46,7 @@ Each task = one session, one branch, a few files, a check. Order is by value; ta
   key blocks on the unique index until the first transaction ends: commit → it reads the stored response and returns
   it (a double click gets the same 201 twice); rollback → it runs itself. Key, booking and response commit together,
   so there is no `IN_PROGRESS` status, no stuck keys after a crash, no window between booking and stored response.
-  `SET LOCAL lock_timeout` (≈5 s) bounds the wait; on timeout → 409 `inProgress` with `Retry-After`.
+  `SET LOCAL lock_timeout` (3 s: it must stay under the 5 s of Prisma's interactive transaction) bounds the wait; on timeout → 409 `inProgress` with `Retry-After`.
   Not «409 in progress at once» (Stripe-style): it needs a separate commit of an `IN_PROGRESS` row, cleanup of stuck
   ones, and shows an error on a double click.
 - Check: unit spec of the service + an int spec for the race: two concurrent calls with one key → one booking, both

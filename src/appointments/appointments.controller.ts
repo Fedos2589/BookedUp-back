@@ -1,5 +1,5 @@
 import { CurrentUser } from '@nestjs/authentication';
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
@@ -11,11 +11,13 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { z } from 'zod';
 
 import type { AuthUser } from '../auth/auth-types.js';
 import { MemberOfBusiness } from '../business/business.policy.js';
 import { openApi, validationErrorSchema } from '../common/api-errors.js';
+import { ApiIdempotencyKey, idempotencyKeyOf, retryAfterIfInProgress } from '../idempotency/idempotency-key.schema.js';
 import {
   type AppointmentDto,
   type AppointmentInput,
@@ -59,12 +61,20 @@ export class AppointmentsController {
       "The time is not a free slot of the master (code notFree: not a slot at all, or taken) or the meeting has no seat left (code full); or the newClient cannot be made (code phoneTaken, with the holder's clientId, or notHolder)",
     schema: openApi(bookingConflictSchema),
   })
-  create(
+  @ApiIdempotencyKey()
+  async create(
     @CurrentUser() actor: AuthUser,
     @Param('businessId', uuid) businessId: string,
     @Body({ schema: appointmentInput }) body: AppointmentInput,
+    @Headers('idempotency-key') rawKey: string | undefined,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<AppointmentDto> {
-    return this.appointments.create(actor, businessId, body, new Date());
+    try {
+      return await this.appointments.create(actor, businessId, body, new Date(), idempotencyKeyOf(rawKey));
+    } catch (error) {
+      retryAfterIfInProgress(error, res);
+      throw error;
+    }
   }
 
   @Post('walk-ins')
@@ -78,12 +88,20 @@ export class AppointmentsController {
       "Not a meeting of the master at this time (code notFree), or the meeting has not started yet (code notStarted: book a seat instead); or the newClient cannot be made (code phoneTaken, with the holder's clientId, or notHolder)",
     schema: openApi(walkInConflictSchema),
   })
-  walkIn(
+  @ApiIdempotencyKey()
+  async walkIn(
     @CurrentUser() actor: AuthUser,
     @Param('businessId', uuid) businessId: string,
     @Body({ schema: walkInInput }) body: AppointmentInput,
+    @Headers('idempotency-key') rawKey: string | undefined,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<AppointmentDto> {
-    return this.appointments.walkIn(actor, businessId, body, new Date());
+    try {
+      return await this.appointments.walkIn(actor, businessId, body, new Date(), idempotencyKeyOf(rawKey));
+    } catch (error) {
+      retryAfterIfInProgress(error, res);
+      throw error;
+    }
   }
 
   @Get()

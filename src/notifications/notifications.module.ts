@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 
+import { IdempotencyModule } from '../idempotency/idempotency.module.js';
 import { MailModule } from '../mail/mail.module.js';
 
 import { ChannelRegistry } from './channels/channel-registry.js';
@@ -30,7 +31,7 @@ import { NOTIFICATIONS_QUEUE, NotificationsProcessor } from './notifications.pro
 import { RemindersService } from './reminders.service.js';
 
 @Module({
-  imports: [BullModule.registerQueue({ name: NOTIFICATIONS_QUEUE }), MailModule],
+  imports: [BullModule.registerQueue({ name: NOTIFICATIONS_QUEUE }), MailModule, IdempotencyModule],
   controllers: [
     MyNotificationsController,
     MyBusinessNotificationsController,

@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Header,
+  Headers,
   HttpCode,
   Param,
   Patch,
@@ -46,6 +47,7 @@ import { CurrentClient } from '../client-session/current-client.decorator.js';
 import { clientSignInSchema } from '../client-session/client-session.schema.js';
 import type { ClientSession } from '../client-session/client-sessions.service.js';
 import { slugSchema } from '../business/business.schema.js';
+import { ApiIdempotencyKey, idempotencyKeyOf, retryAfterIfInProgress } from '../idempotency/idempotency-key.schema.js';
 import { openApi, validationErrorSchema } from '../common/api-errors.js';
 import { type PublicSlotsQuery, publicSlotsQuery, type SlotDto, slotSchema } from '../schedule/schedule.schema.js';
 import {
@@ -142,19 +144,27 @@ export class PublicBookingController {
   @ApiNotFoundResponse({ description: 'No business with this slug' })
   @ApiConflictResponse({
     description:
-      'The time is not a free slot of the master (notFree), the meeting has no seat left (full), or this phone already has 3 bookings to come (tooManyBookings)',
+      'The time is not a free slot of the master (notFree), the meeting has no seat left (full), this phone already has 3 bookings to come (tooManyBookings), or the first request with this Idempotency-Key is still running (inProgress, see Retry-After)',
     schema: openApi(publicBookingConflictSchema),
   })
   @ApiTooManyRequestsResponse({
     description:
       'Too many bookings from this address; try again later. Every attempt counts, a 401 too: check GET /public/client-session before booking instead of trying and catching the 401.',
   })
-  book(
+  @ApiIdempotencyKey()
+  async book(
     @Param('slug', { schema: slugSchema }) slug: string,
     @Body({ schema: publicBookingInput }) input: PublicBookingInput,
     @CurrentClient() client: ClientSession,
+    @Headers('idempotency-key') rawKey: string | undefined,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<PublicBookingResult> {
-    return this.service.book(slug, input, client);
+    try {
+      return await this.service.book(slug, input, client, idempotencyKeyOf(rawKey));
+    } catch (error) {
+      retryAfterIfInProgress(error, res);
+      throw error;
+    }
   }
 
   @Get('businesses/:slug/my-bookings')
