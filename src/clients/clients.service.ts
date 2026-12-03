@@ -119,8 +119,14 @@ export class ClientsService {
     });
     if (!row) throw new NotFoundException();
     const visitCount = await this.prisma.appointment.count({ where: { businessId, clientId: id, status: 'DONE' } });
+    // The newest Telegram channel of this business that is on: the person is reachable there.
+    const channel = await this.prisma.clientChannel.findFirst({
+      where: { businessId, clientId: id, kind: 'TELEGRAM', disabledAt: null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { username: true },
+    });
     const { dependents, ...client } = row;
-    return { ...toDto(client), dependents, visitCount };
+    return { ...toDto(client), dependents, visitCount, telegram: channel };
   }
 
   // The history, newest first, cancelled too. A member who may not see every booking gets only

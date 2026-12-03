@@ -1,8 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import type { MockInstance } from 'vitest';
 import type { App } from 'supertest/types.js';
 
+import { TelegramClient } from '../src/notifications/channels/telegram.client.js';
+import { TelegramUpdatesService } from '../src/notifications/telegram-updates.service.js';
+import { hashRandomToken } from '../src/common/random-token.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { memberOf, signUpOwner } from './helpers.js';
 import { createTestApp } from './test-app.js';
@@ -237,6 +241,121 @@ describe('the card of a client', () => {
       noShowCount: 1,
       visitCount: 2,
       dependents: [{ name: 'Anya' }, { name: 'Vanya' }],
+    });
+  });
+
+  describe('on Telegram', () => {
+    const cardOf = async (owner: { cookie: string }, businessId: string, id: string) =>
+      (
+        await http()
+          .get(`${clientsUrl(businessId)}/${id}`)
+          .set('Cookie', owner.cookie)
+          .expect(200)
+      ).body as {
+        telegram: { username: string | null } | null;
+      };
+    const channel = (businessId: string, clientId: string, data: object = {}) =>
+      app.get(PrismaService).clientChannel.create({
+        data: { businessId, clientId, kind: 'TELEGRAM', address: randomUUID(), locale: 'en', ...data },
+      });
+
+    it('is null for a client with no Telegram channel', async () => {
+      const { owner, businessId, holder } = await setUp();
+      const olga = await holder('Olga');
+
+      expect((await cardOf(owner, businessId, olga.id)).telegram).toBeNull();
+    });
+
+    it('gives the username of the channel, or null when the person has none', async () => {
+      const { owner, businessId, holder } = await setUp();
+      const ira = await holder('Ira');
+      const olga = await holder('Olga');
+      await channel(businessId, ira.id, { username: 'ira_q' });
+      await channel(businessId, olga.id);
+
+      expect((await cardOf(owner, businessId, ira.id)).telegram).toEqual({ username: 'ira_q' });
+      expect((await cardOf(owner, businessId, olga.id)).telegram).toEqual({ username: null });
+    });
+
+    it('is null when the channel is switched off, and ignores other kinds of channel', async () => {
+      const { owner, businessId, holder } = await setUp();
+      const olga = await holder('Olga');
+      await channel(businessId, olga.id, { username: 'olga', disabledAt: new Date() });
+      await app.get(PrismaService).clientChannel.create({
+        data: { businessId, clientId: olga.id, kind: 'WHATSAPP', address: '+79990001122', locale: 'en' },
+      });
+
+      expect((await cardOf(owner, businessId, olga.id)).telegram).toBeNull();
+    });
+
+    it('takes the username from the newest channel that is on', async () => {
+      const { owner, businessId, holder } = await setUp();
+      const olga = await holder('Olga');
+      await channel(businessId, olga.id, { username: 'old', createdAt: new Date('2030-01-01') });
+      await channel(businessId, olga.id, { username: 'new', createdAt: new Date('2030-02-01') });
+      await channel(businessId, olga.id, {
+        username: 'off',
+        createdAt: new Date('2030-03-01'),
+        disabledAt: new Date(),
+      });
+
+      expect((await cardOf(owner, businessId, olga.id)).telegram).toEqual({ username: 'new' });
+    });
+
+    describe('connected through the bot', () => {
+      let call: MockInstance<TelegramClient['call']>;
+      beforeEach(() => {
+        call = vi.spyOn(app.get(TelegramClient), 'call').mockResolvedValue({});
+      });
+      afterEach(() => call.mockRestore());
+
+      const connect = async (businessId: string, clientId: string, from: object, chat: number) => {
+        const prisma = app.get(PrismaService);
+        const staff = await prisma.staff.create({ data: { businessId, name: 'Anna' }, select: { id: true } });
+        const startsAt = new Date(Date.now() + 7 * 86_400_000);
+        const appointment = await prisma.appointment.create({
+          data: {
+            businessId,
+            staffId: staff.id,
+            clientId,
+            startsAt,
+            endsAt: new Date(startsAt.getTime() + 3_600_000),
+            status: 'BOOKED',
+            clientName: 'Ira',
+            clientPhone: '+79990001122',
+          },
+        });
+        const token = randomUUID();
+        await prisma.channelLinkToken.create({
+          data: {
+            tokenHash: hashRandomToken(token),
+            businessId,
+            appointmentId: appointment.id,
+            locale: 'en',
+            manageLink: 'https://example.com/m',
+            expiresAt: new Date(Date.now() + 600_000),
+          },
+        });
+        await app
+          .get(TelegramUpdatesService)
+          .handleUpdate({ message: { text: `/start ${token}`, chat: { id: chat, type: 'private' }, from } });
+      };
+
+      it('stores the username Telegram sends, and drops it when the person has none', async () => {
+        const { owner, businessId, holder } = await setUp();
+        const ira = await holder('Ira');
+        const chat = Math.floor(Math.random() * 1_000_000_000) + 1;
+
+        await connect(businessId, ira.id, { id: chat, username: 'ira_q' }, chat);
+        expect((await cardOf(owner, businessId, ira.id)).telegram).toEqual({ username: 'ira_q' });
+
+        // The same chat, a new booking, the username changed.
+        await connect(businessId, ira.id, { id: chat, username: 'ira_new' }, chat);
+        expect((await cardOf(owner, businessId, ira.id)).telegram).toEqual({ username: 'ira_new' });
+
+        await connect(businessId, ira.id, { id: chat }, chat);
+        expect((await cardOf(owner, businessId, ira.id)).telegram).toEqual({ username: null });
+      });
     });
   });
 

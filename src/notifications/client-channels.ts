@@ -9,6 +9,8 @@ export type ClientChannelOn = {
   card?: string;
   kind: ChannelKind;
   address: string;
+  // The Telegram @username, when the person has one: kept as Telegram last said.
+  username?: string;
   // A push subscription's keys.
   keys?: { p256dh: string; auth: string };
   locale: string;
@@ -24,12 +26,13 @@ export async function turnClientChannelOn(tx: Prisma.TransactionClient, on: Clie
   const clientId = on.card ?? appointment.clientId;
   const appointmentId = on.card === undefined ? appointment.id : null;
   const [channel] = await tx.$queryRaw<{ id: string }[]>`
-    INSERT INTO client_channels (business_id, client_id, appointment_id, kind, address, keys, locale)
+    INSERT INTO client_channels (business_id, client_id, appointment_id, kind, address, keys, locale, username)
     VALUES (${businessId}::uuid, ${clientId}::uuid, ${appointmentId}::uuid,
             ${kind}::"ChannelKind", ${address}, ${on.keys === undefined ? null : JSON.stringify(on.keys)}::jsonb,
-            ${on.locale})
+            ${on.locale}, ${on.username ?? null})
     ON CONFLICT (business_id, client_id, kind, address, appointment_id)
-    DO UPDATE SET disabled_at = NULL, opted_out_at = NULL, locale = EXCLUDED.locale, keys = EXCLUDED.keys
+    DO UPDATE SET disabled_at = NULL, opted_out_at = NULL, locale = EXCLUDED.locale, keys = EXCLUDED.keys,
+                  username = EXCLUDED.username
     WHERE client_channels.disabled_at IS NOT NULL
     RETURNING id`;
   // Already on: a push subscription may have a new key (the same endpoint, re-subscribed), no new event.
@@ -37,6 +40,12 @@ export async function turnClientChannelOn(tx: Prisma.TransactionClient, on: Clie
     await tx.clientChannel.updateMany({
       where: { businessId, appointmentId, clientId, kind, address },
       data: { keys: on.keys },
+    });
+  }
+  if (!channel && kind === 'TELEGRAM') {
+    await tx.clientChannel.updateMany({
+      where: { businessId, appointmentId, clientId, kind, address },
+      data: { username: on.username ?? null },
     });
   }
   // A chat that never worked answers again: the other bookings of this business it was switched off for hear
