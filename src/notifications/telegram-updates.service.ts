@@ -17,7 +17,16 @@ const startUpdate = z.object({
   message: z.object({
     text: z.string().regex(/^\/start \S{1,128}$/),
     chat: z.object({ id: z.number().int() }),
-    from: z.object({ language_code: z.string().optional() }).optional(),
+    from: z
+      .object({
+        language_code: z.string().optional(),
+        username: z
+          .string()
+          .regex(/^\w{1,32}$/)
+          .optional()
+          .catch(undefined),
+      })
+      .optional(),
   }),
 });
 
@@ -93,7 +102,12 @@ export class TelegramUpdatesService {
     const { text, chat, from } = parsed.data.message;
     const spoken = localeSchema.safeParse(from?.language_code);
     try {
-      const reply = await this.connect(text.slice('/start '.length), chat.id, spoken.success ? spoken.data : 'en');
+      const reply = await this.connect(
+        text.slice('/start '.length),
+        chat.id,
+        spoken.success ? spoken.data : 'en',
+        from?.username,
+      );
       if (reply !== null) await this.reply(chat.id, reply);
     } catch (err) {
       this.logger.warn({ err }, 'Handling a Telegram update failed');
@@ -102,7 +116,7 @@ export class TelegramUpdatesService {
 
   // The reply to send, or null when the CHANNEL_ON message will do. `spoken`: the chat's language, for a link
   // that is no longer known (its own language went with it).
-  private async connect(token: string, chatId: number, spoken: Locale): Promise<string | null> {
+  private async connect(token: string, chatId: number, spoken: Locale, username?: string): Promise<string | null> {
     const hash = hashRandomToken(token);
     const reply = await this.prisma.$transaction(async (tx) => {
       const [link] = await tx.$queryRaw<Link[]>`
@@ -133,6 +147,7 @@ export class TelegramUpdatesService {
         appointment,
         kind: 'TELEGRAM',
         address,
+        username,
         locale: link.locale,
         manageLink: link.manage_link!,
       });

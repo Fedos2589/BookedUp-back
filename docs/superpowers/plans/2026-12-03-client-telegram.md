@@ -21,7 +21,7 @@ username; not shown for a client not on Telegram. The front's C22 waits for this
 - The username is what Telegram sends as `from.username` (optional) when the channel is connected
   (`/start <token>` in `telegram-updates.service.ts` → `connect`). Stored on the channel.
 
-### - [ ] T1: username on the Telegram channel, `telegram` in the client card
+### - [x] T1: username on the Telegram channel, `telegram` in the client card
 
 **Files:** `prisma/schema.prisma` (`ClientChannel.username String?` — «Telegram @username without
 the @, when the person has one; only for TELEGRAM») + a migration; `src/notifications/

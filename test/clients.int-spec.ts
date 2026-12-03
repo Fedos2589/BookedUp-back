@@ -240,6 +240,80 @@ describe('the card of a client', () => {
     });
   });
 
+  describe('on Telegram', () => {
+    const cardOf = async (owner: { cookie: string }, businessId: string, id: string) =>
+      (
+        await http()
+          .get(`${clientsUrl(businessId)}/${id}`)
+          .set('Cookie', owner.cookie)
+          .expect(200)
+      ).body as {
+        telegram: { username: string | null } | null;
+      };
+    const channel = (businessId: string, clientId: string, data: object = {}) =>
+      app.get(PrismaService).clientChannel.create({
+        data: { businessId, clientId, kind: 'TELEGRAM', address: randomUUID(), locale: 'en', ...data },
+      });
+
+    it('is null for a client with no Telegram channel', async () => {
+      const { owner, businessId, holder } = await setUp();
+      const olga = await holder('Olga');
+
+      expect((await cardOf(owner, businessId, olga.id)).telegram).toBeNull();
+    });
+
+    it('gives the username of the channel, or null when the person has none', async () => {
+      const { owner, businessId, holder } = await setUp();
+      const ira = await holder('Ira');
+      const olga = await holder('Olga');
+      await channel(businessId, ira.id, { username: 'ira_q' });
+      await channel(businessId, olga.id);
+
+      expect((await cardOf(owner, businessId, ira.id)).telegram).toEqual({ username: 'ira_q' });
+      expect((await cardOf(owner, businessId, olga.id)).telegram).toEqual({ username: null });
+    });
+
+    it('is null when the channel is switched off, and ignores other kinds of channel', async () => {
+      const { owner, businessId, holder } = await setUp();
+      const olga = await holder('Olga');
+      await channel(businessId, olga.id, { username: 'olga', disabledAt: new Date() });
+      await app.get(PrismaService).clientChannel.create({
+        data: { businessId, clientId: olga.id, kind: 'WHATSAPP', address: '+79990001122', locale: 'en' },
+      });
+
+      expect((await cardOf(owner, businessId, olga.id)).telegram).toBeNull();
+    });
+
+    it('takes the username from the newest channel that is on', async () => {
+      const { owner, businessId, holder } = await setUp();
+      const olga = await holder('Olga');
+      await channel(businessId, olga.id, { username: 'old', createdAt: new Date('2030-01-01') });
+      await channel(businessId, olga.id, { username: 'new', createdAt: new Date('2030-02-01') });
+      await channel(businessId, olga.id, {
+        username: 'off',
+        createdAt: new Date('2030-03-01'),
+        disabledAt: new Date(),
+      });
+
+      expect((await cardOf(owner, businessId, olga.id)).telegram).toEqual({ username: 'new' });
+    });
+
+    it("shows a guardian's Telegram on a dependent's card and the dependents' on the holder's", async () => {
+      const { owner, businessId, create, holder } = await setUp();
+      const olga = await holder('Olga');
+      const petya = (await create({ name: 'Petya', guardianId: olga.id }).expect(201)).body as { id: string };
+      const other = await holder('Other');
+      await channel(businessId, petya.id, { username: 'olga_tg' });
+
+      expect((await cardOf(owner, businessId, olga.id)).telegram).toEqual({ username: 'olga_tg' });
+      expect((await cardOf(owner, businessId, petya.id)).telegram).toEqual({ username: 'olga_tg' });
+      expect((await cardOf(owner, businessId, other.id)).telegram).toBeNull();
+
+      await channel(businessId, olga.id, { username: 'olga_own', createdAt: new Date('2031-01-01') });
+      expect((await cardOf(owner, businessId, petya.id)).telegram).toEqual({ username: 'olga_own' });
+    });
+  });
+
   it("answers 404 for another business's client, on the card and on editing", async () => {
     const { owner, businessId } = await setUp();
     const stranger = await setUp();

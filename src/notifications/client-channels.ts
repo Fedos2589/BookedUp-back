@@ -9,6 +9,8 @@ export type ClientChannelOn = {
   card?: string;
   kind: ChannelKind;
   address: string;
+  // The Telegram @username, when the person has one: kept as Telegram last said.
+  username?: string;
   // A push subscription's keys.
   keys?: { p256dh: string; auth: string };
   locale: string;
@@ -24,12 +26,13 @@ export async function turnClientChannelOn(tx: Prisma.TransactionClient, on: Clie
   const clientId = on.card ?? appointment.clientId;
   const appointmentId = on.card === undefined ? appointment.id : null;
   const [channel] = await tx.$queryRaw<{ id: string }[]>`
-    INSERT INTO client_channels (business_id, client_id, appointment_id, kind, address, keys, locale)
+    INSERT INTO client_channels (business_id, client_id, appointment_id, kind, address, keys, locale, username)
     VALUES (${businessId}::uuid, ${clientId}::uuid, ${appointmentId}::uuid,
             ${kind}::"ChannelKind", ${address}, ${on.keys === undefined ? null : JSON.stringify(on.keys)}::jsonb,
-            ${on.locale})
+            ${on.locale}, ${on.username ?? null})
     ON CONFLICT (business_id, client_id, kind, address, appointment_id)
-    DO UPDATE SET disabled_at = NULL, opted_out_at = NULL, locale = EXCLUDED.locale, keys = EXCLUDED.keys
+    DO UPDATE SET disabled_at = NULL, opted_out_at = NULL, locale = EXCLUDED.locale, keys = EXCLUDED.keys,
+                  username = EXCLUDED.username
     WHERE client_channels.disabled_at IS NOT NULL
     RETURNING id`;
   // Already on: a push subscription may have a new key (the same endpoint, re-subscribed), no new event.
@@ -48,6 +51,12 @@ export async function turnClientChannelOn(tx: Prisma.TransactionClient, on: Clie
     await tx.clientChannel.updateMany({
       where: { businessId, kind, address, disabledAt: { not: null }, optedOutAt: null },
       data: { disabledAt: null },
+    });
+    // The @username belongs to the chat, not to one booking: every row of it in this business says what
+    // Telegram said last, whichever one the card reads.
+    await tx.clientChannel.updateMany({
+      where: { businessId, kind, address },
+      data: { username: on.username ?? null },
     });
   }
   if (!channel) return false;
@@ -90,14 +99,19 @@ export async function switchClientChannelOff(
 // event, so the confirmation reaches it. A row the client switched off (`opted_out_at`) is left as it is: a
 // new booking is no «yes» to the old «no». One the dispatcher gave up on (`disabled_at` alone) comes back on:
 // the sign-in has just shown the chat alive. A row already on stays untouched (its language too). No
-// CHANNEL_ON event: the booking's own messages are the first ones.
+// CHANNEL_ON event: the booking's own messages are the first ones. The row takes the @username the chat has
+// on its other rows in this business.
 export async function ensureCardTelegram(
   tx: Prisma.TransactionClient,
   card: { businessId: string; clientId: string; chatId: string; locale: string },
 ): Promise<void> {
   await tx.$executeRaw`
-    INSERT INTO client_channels (business_id, client_id, appointment_id, kind, address, locale)
-    VALUES (${card.businessId}::uuid, ${card.clientId}::uuid, NULL, 'TELEGRAM'::"ChannelKind", ${card.chatId}, ${card.locale})
+    INSERT INTO client_channels (business_id, client_id, appointment_id, kind, address, locale, username)
+    VALUES (${card.businessId}::uuid, ${card.clientId}::uuid, NULL, 'TELEGRAM'::"ChannelKind", ${card.chatId}, ${card.locale},
+            (SELECT username FROM client_channels
+              WHERE business_id = ${card.businessId}::uuid AND kind = 'TELEGRAM' AND address = ${card.chatId}
+                AND username IS NOT NULL
+              ORDER BY created_at DESC LIMIT 1))
     ON CONFLICT (business_id, client_id, kind, address, appointment_id)
     DO UPDATE SET disabled_at = NULL
     WHERE client_channels.disabled_at IS NOT NULL AND client_channels.opted_out_at IS NULL`;

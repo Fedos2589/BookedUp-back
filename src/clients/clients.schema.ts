@@ -47,6 +47,12 @@ export type ClientDto = z.infer<typeof clientSchema>;
 export const clientCardSchema = clientSchema.extend({
   dependents: z.array(z.object({ id: z.uuid(), name: z.string() })).describe('By name'),
   visitCount: z.number().int().describe('DONE bookings of the client, all masters'),
+  telegram: z
+    .object({
+      username: z.string().nullable().describe('Telegram @username without the @; none if the person has no one'),
+    })
+    .nullable()
+    .describe('Set when the client has Telegram reminders on in this business; null otherwise'),
 });
 export type ClientCardDto = z.infer<typeof clientCardSchema>;
 
