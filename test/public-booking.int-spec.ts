@@ -7,7 +7,7 @@ import { generateVAPIDKeys } from 'web-push';
 
 import { hashRandomToken, newRandomToken } from '../src/common/random-token.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { bookAsClient, clientSession, createClient, onlineBooking, signUpOwner } from './helpers.js';
+import { bookAsClient, clientSession, createClient, nextTuesday, onlineBooking, signUpOwner } from './helpers.js';
 import { createTestApp } from './test-app.js';
 
 let app: INestApplication<App>;
@@ -47,6 +47,7 @@ describe('GET /public/businesses/:slug', () => {
         { id: adam!.id, name: 'Adam', scheduleMode: 'HOURS' },
         { id: zoe!.id, name: 'Zoe', scheduleMode: 'HOURS' },
       ],
+      maxDaysAhead: 31,
       clientSignIn: false,
     });
   });
@@ -61,6 +62,14 @@ describe('GET /public/businesses/:slug', () => {
     expect(res.body.masters).toEqual([]);
   });
 
+  it('tells how many days ahead a visitor may book', async () => {
+    const owner = await signUpOwner(app);
+
+    const res = await http().get(`/public/businesses/${owner.business.slug}`).expect(200);
+
+    expect(res.body.maxDaysAhead).toBe(31);
+  });
+
   it('is 404 for an unknown slug and 400 for a malformed one', async () => {
     await http().get('/public/businesses/no-such-business-at-all').expect(404);
     await http().get('/public/businesses/A_B').expect(400);
@@ -71,10 +80,22 @@ describe('GET /public/businesses/:slug', () => {
     const operation = document.paths['/public/businesses/{slug}']?.get;
     expect(operation?.tags).toEqual(['public-booking']);
   });
+
+  it('lists tooFar among the 409 codes of a booking and of both moves', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const conflicts = [
+      document.paths['/public/businesses/{slug}/bookings']?.post,
+      document.paths['/public/businesses/{slug}/my-bookings/{id}']?.patch,
+      document.paths['/public/bookings/{token}']?.patch,
+    ].map((operation) => JSON.stringify(operation?.responses?.['409']));
+    for (const conflict of conflicts) expect(conflict).toContain('tooFar');
+  });
 });
 
-// Tuesday 2030-01-08, Moscow (UTC+3): hours from 10:00 (07:00Z), a group meeting at 15:00 (12:00Z).
-const tuesday = '2030-01-08';
+// A Tuesday within the month ahead, Moscow (UTC+3): hours from 10:00 (07:00Z), a group meeting at 15:00 (12:00Z).
+const tuesday = nextTuesday();
+const plusDays = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const at = (hour: number) => new Date(`${tuesday}T${String(hour).padStart(2, '0')}:00:00.000Z`);
 
 const withSchedules = async () => {
@@ -171,8 +192,8 @@ describe('GET /public/businesses/:slug/slots', () => {
 
   it('is 400 for more than 31 days (31 is fine) and 404 for an unknown slug', async () => {
     const t = await withSchedules();
-    await slotsOf(t.business.slug, { to: '2030-02-17' }).expect(400);
-    await slotsOf(t.business.slug, { to: '2030-02-07' }).expect(200);
+    await slotsOf(t.business.slug, { to: plusDays(tuesday, 31) }).expect(400);
+    await slotsOf(t.business.slug, { to: plusDays(tuesday, 30) }).expect(200);
     await slotsOf('no-such-business-at-all').expect(404);
   });
 
@@ -395,11 +416,11 @@ describe('POST /public/businesses/:slug/bookings', () => {
     expect(await prisma.client.count({ where: { businessId: t.business.id, phone } })).toBe(1);
   });
 
-  it('refuses a 4th live future booking of one phone with 409 tooManyBookings', async () => {
+  it('refuses a 16th live future booking of one phone with 409 tooManyBookings', async () => {
     const t = await withSchedules();
     const phone = phoneOf();
     const clientId = await createClient(prisma, t.business.id, phone);
-    for (const day of [1, 2, 3]) {
+    for (let day = 1; day <= 15; day++) {
       const startsAt = new Date(at(7).getTime() + day * 86_400_000);
       await prisma.appointment.create({
         data: {
@@ -424,6 +445,42 @@ describe('POST /public/businesses/:slug/bookings', () => {
     await bookingsOf(t.business.slug)
       .send(hoursBody(t, 8, { phone }))
       .expect(201);
+  });
+
+  it('refuses a slot more than a month ahead with 409 tooFar, and does not offer it', async () => {
+    const t = await withSchedules();
+    const far = plusDays(tuesday, 35);
+    const farAt = (hour: number) => new Date(`${far}T${String(hour).padStart(2, '0')}:00:00.000Z`);
+    const res = await bookingsOf(t.business.slug)
+      .send({ ...hoursBody(t, 7), startsAt: farAt(7).toISOString(), endsAt: farAt(8).toISOString() })
+      .expect(409);
+    expect(res.body.code).toBe('tooFar');
+    const offered = await http()
+      .get(`/public/businesses/${t.business.slug}/slots`)
+      .query({ from: far, to: far })
+      .expect(200);
+    expect(offered.body).toEqual([]);
+    // Two weeks later is still fine.
+    const near = plusDays(tuesday, 14);
+    await bookingsOf(t.business.slug)
+      .send({
+        ...hoursBody(t, 7),
+        startsAt: new Date(`${near}T07:00:00.000Z`).toISOString(),
+        endsAt: new Date(`${near}T08:00:00.000Z`).toISOString(),
+      })
+      .expect(201);
+  });
+
+  it('offers the days of a range up to the horizon and none after it', async () => {
+    const t = await withSchedules();
+    const res = await http()
+      .get(`/public/businesses/${t.business.slug}/slots`)
+      .query({ from: plusDays(tuesday, 14), to: plusDays(tuesday, 44) })
+      .expect(200);
+    const days = new Set((res.body as { startsAt: string }[]).map((slot) => slot.startsAt.slice(0, 10)));
+    expect(days).toContain(plusDays(tuesday, 14));
+    expect(days).not.toContain(plusDays(tuesday, 35));
+    expect(days).not.toContain(plusDays(tuesday, 42));
   });
 
   it('is 404 for an unknown slug, 400 for a missing name, and 409 for another business’s master', async () => {
@@ -510,7 +567,7 @@ describe('see and cancel by the link', () => {
     }).expect(201);
     return { id: res.body.booking.id as string, token: tokenOf(res.body.manageLink) };
   };
-  // A booking with a known token that started already (the slots are in 2030, so a past one is made by hand).
+  // A booking with a known token that started already (the slots are ahead, so a past one is made by hand).
   const startedBooking = async (t: Awaited<ReturnType<typeof withSchedules>>) => {
     const token = newRandomToken();
     const startsAt = new Date(Date.now() - 3600_000);

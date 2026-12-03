@@ -166,3 +166,13 @@ class LazyBooking implements PromiseLike<request.Response> {
     return req;
   }
 }
+
+// The first day with this weekday (0 = Sunday) at least a week from now, as YYYY-MM-DD: inside the month ahead
+// that a visitor may book. Weekday 1 or 2 is also the same day on Moscow's clock for 10:00 slots.
+export const nextWeekday = (weekday: number, now = new Date()): string => {
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 7));
+  day.setUTCDate(day.getUTCDate() + ((weekday - day.getUTCDay() + 7) % 7));
+  return day.toISOString().slice(0, 10);
+};
+export const nextMonday = (now = new Date()) => nextWeekday(1, now);
+export const nextTuesday = (now = new Date()) => nextWeekday(2, now);

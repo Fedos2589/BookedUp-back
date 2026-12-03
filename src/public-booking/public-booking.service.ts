@@ -32,6 +32,7 @@ import { addDays, dateOfWall, startOfDay, wallAt } from '../schedule/local-time.
 import { holdsTime } from '../schedule/live-bookings.js';
 import { ScheduleService } from '../schedule/schedule.service.js';
 import type { PublicSlotsQuery, SlotDto } from '../schedule/schedule.schema.js';
+import { isTooFar, lastBookableDay, MAX_DAYS_AHEAD } from './booking-horizon.js';
 import { orderMasters } from './pick-master.js';
 import { canChange } from './can-change.js';
 import { manageLink } from './manage-token.js';
@@ -46,7 +47,15 @@ import type {
 } from './public-booking.schema.js';
 
 // Bookings to come that hold time (not cancelled) that one phone may have at a business.
-const MAX_AHEAD = 3;
+const MAX_AHEAD = 15;
+
+const tooFar = () =>
+  new ConflictException({
+    statusCode: 409,
+    error: 'Conflict',
+    message: `Not more than ${MAX_DAYS_AHEAD} days ahead`,
+    code: 'tooFar',
+  });
 
 const myBookingSelect = {
   id: true,
@@ -98,6 +107,10 @@ export class PublicBookingService {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
+  private assertNotTooFar(timeZone: string, { startsAt }: MoveInput, now: Date): void {
+    if (isTooFar(timeZone, startsAt, now)) throw tooFar();
+  }
+
   private async businessOf(slug: string): Promise<{ id: string; timeZone: string }> {
     const business = await this.prisma.business.findUnique({ where: { slug }, select: { id: true, timeZone: true } });
     if (!business) throw new NotFoundException();
@@ -130,6 +143,7 @@ export class PublicBookingService {
       channels: this.channels.available(),
       pushKey: this.channels.pushKey(),
       masters: business.staff,
+      maxDaysAhead: MAX_DAYS_AHEAD,
       clientSignIn: this.channels.isOn('TELEGRAM'), // the bot's token and username go together (env.ts)
     };
   }
@@ -161,8 +175,12 @@ export class PublicBookingService {
   // What can still be booked, counts but no clients. A staffId of another business is filtered
   // out with the business's id, so it matches nothing.
   async slots(slug: string, query: PublicSlotsQuery): Promise<SlotDto[]> {
-    const businessId = await this.businessIdOf(slug);
-    return this.schedule.slots(businessId, query, new Date());
+    const { id: businessId, timeZone } = await this.businessOf(slug);
+    const now = new Date();
+    // Days past the horizon are not asked for, so they are not built only to be thrown away.
+    const last = lastBookableDay(timeZone, now);
+    if (query.from > last) return [];
+    return this.schedule.slots(businessId, { ...query, to: query.to < last ? query.to : last }, now);
   }
 
   // Books a slot for the signed-in client: their confirmed phone (never one from the body) and the name typed.
@@ -187,6 +205,7 @@ export class PublicBookingService {
       : undefined;
     // A repeat is answered first: the slot its first request took is no longer free for the search below.
     const first = once && (await this.idempotency.replayOf<Booked>(businessId, once.key, once.body));
+    if (!first && isTooFar(timeZone, input.startsAt, now)) throw tooFar();
     const masters = first ? [] : staffId ? [staffId] : await this.freeMasters(businessId, timeZone, input, now);
     const attempt = (master: string) =>
       this.bookWith(businessId, { ...input, staffId: master }, client, token, now, once);
@@ -255,14 +274,18 @@ export class PublicBookingService {
 
   // The booking `id` if it is the session's phone's at this slug's business; 404 otherwise, the same as a
   // missing one, so an id of someone else's says nothing.
-  private async ownBooking(slug: string, id: string, { phone }: ClientSession): Promise<string> {
-    const businessId = await this.businessIdOf(slug);
+  private async ownBooking(
+    slug: string,
+    id: string,
+    { phone }: ClientSession,
+  ): Promise<{ businessId: string; timeZone: string }> {
+    const { id: businessId, timeZone } = await this.businessOf(slug);
     const found = await this.prisma.appointment.findFirst({
       where: { id, ...this.ownedBy(businessId, phone) },
       select: { id: true },
     });
     if (!found) throw new NotFoundException();
-    return businessId;
+    return { businessId, timeZone };
   }
 
   private async myBooking(businessId: string, id: string, now: Date): Promise<MyBookingDto> {
@@ -275,14 +298,15 @@ export class PublicBookingService {
 
   async cancelMine(slug: string, id: string, client: ClientSession): Promise<MyBookingDto> {
     const now = new Date();
-    const businessId = await this.ownBooking(slug, id, client);
+    const { businessId } = await this.ownBooking(slug, id, client);
     await this.appointments.cancelOnline(businessId, id, now);
     return this.myBooking(businessId, id, now);
   }
 
   async moveMine(slug: string, id: string, input: MoveInput, client: ClientSession): Promise<MyBookingDto> {
     const now = new Date();
-    const businessId = await this.ownBooking(slug, id, client);
+    const { businessId, timeZone } = await this.ownBooking(slug, id, client);
+    this.assertNotTooFar(timeZone, input, now);
     await this.appointments.moveOnline(businessId, id, input, now);
     return this.myBooking(businessId, id, now);
   }
@@ -402,13 +426,13 @@ export class PublicBookingService {
   }
 
   // The booking's ids, and its business's slug (the manage link needs it).
-  private async idsOf(token: string): Promise<{ id: string; businessId: string; slug: string }> {
+  private async idsOf(token: string): Promise<{ id: string; businessId: string; slug: string; timeZone: string }> {
     const found = await this.prisma.appointment.findUnique({
       where: { manageTokenHash: hashRandomToken(token) },
-      select: { id: true, businessId: true, business: { select: { slug: true } } },
+      select: { id: true, businessId: true, business: { select: { slug: true, timeZone: true } } },
     });
     if (!found) throw new NotFoundException();
-    return { id: found.id, businessId: found.businessId, slug: found.business.slug };
+    return { id: found.id, businessId: found.businessId, slug: found.business.slug, timeZone: found.business.timeZone };
   }
 
   async cancel(token: string): Promise<ManagedBookingDto> {
@@ -421,7 +445,8 @@ export class PublicBookingService {
   // Another slot, the same master's unless `staffId` says otherwise; the checks are booking's.
   async move(token: string, input: MoveInput): Promise<ManagedBookingDto> {
     const now = new Date();
-    const { id, businessId } = await this.idsOf(token);
+    const { id, businessId, timeZone } = await this.idsOf(token);
+    this.assertNotTooFar(timeZone, input, now);
     await this.appointments.moveOnline(businessId, id, input, now);
     return this.managedBy(token, now);
   }

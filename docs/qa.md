@@ -41,7 +41,7 @@ Password of every owner: `qa-pass-1234`.
 | `owner4.qa@example.com` | Кабинет Ники, `/book/solo-qa`, `Pacific/Kiritimati`  | One master, Ника — Mon–Sat 10–18 by 60 min                                                                                                                                                                         |
 
 Client Ира `+79990000001` has two bookings with Маша Мастер (tomorrow and in about two weeks); Анна
-`+79990000002` holds tomorrow's «Йога». A phone has at most 3 bookings to come: for new bookings sign in with
+`+79990000002` holds tomorrow's «Йога». A phone has at most 15 bookings to come, none more than 31 days ahead: for new bookings sign in with
 another phone (`npm run qa -- confirm +79990000003`).
 
 `seed` uses the emails, slugs and phones above and deletes them first: the manual plan's sign-up scenarios
