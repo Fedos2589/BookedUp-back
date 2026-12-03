@@ -5,7 +5,7 @@ import type { App } from 'supertest/types.js';
 
 import { IdempotencyService } from '../src/idempotency/idempotency.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { bookAsClient, signUpOwner } from './helpers.js';
+import { bookAsClient, nextMonday, signUpOwner } from './helpers.js';
 import { createTestApp } from './test-app.js';
 
 let app: INestApplication<App>;
@@ -17,10 +17,10 @@ afterAll(async () => {
   await app.close();
 });
 
-// A Monday far ahead; the master works 10:00–13:00 Moscow time in hourly slots (07:00Z, 08:00Z, 09:00Z).
+// The next Monday within the month ahead; the master works 10:00–13:00 Moscow time in hourly slots (07:00Z, 08:00Z, 09:00Z).
 const slot = (index: number) => ({
-  startsAt: `2030-01-07T${String(7 + index).padStart(2, '0')}:00:00.000Z`,
-  endsAt: `2030-01-07T${String(8 + index).padStart(2, '0')}:00:00.000Z`,
+  startsAt: `${nextMonday()}T${String(7 + index).padStart(2, '0')}:00:00.000Z`,
+  endsAt: `${nextMonday()}T${String(8 + index).padStart(2, '0')}:00:00.000Z`,
 });
 const newPhone = () => `+7999${randomUUID().replace(/\D/g, '').padEnd(7, '1').slice(0, 7)}`;
 

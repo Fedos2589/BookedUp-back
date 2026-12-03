@@ -144,7 +144,7 @@ export class PublicBookingController {
   @ApiNotFoundResponse({ description: 'No business with this slug' })
   @ApiConflictResponse({
     description:
-      'The time is not a free slot of the master (notFree), the meeting has no seat left (full), this phone already has 3 bookings to come (tooManyBookings), or the first request with this Idempotency-Key is still running (inProgress, see Retry-After)',
+      'The time is not a free slot of the master (notFree), the meeting has no seat left (full), this phone already has 15 bookings to come (tooManyBookings), the time is more than 31 days ahead (tooFar), or the first request with this Idempotency-Key is still running (inProgress, see Retry-After)',
     schema: openApi(publicBookingConflictSchema),
   })
   @ApiTooManyRequestsResponse({

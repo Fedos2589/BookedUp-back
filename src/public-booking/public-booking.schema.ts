@@ -69,9 +69,9 @@ export type PublicBookingResult = z.infer<typeof publicBookingResultSchema>;
 
 export const publicBookingConflictSchema = bookingConflictSchema.omit({ code: true }).extend({
   code: z
-    .enum(['notFree', 'full', 'tooManyBookings', 'inProgress'])
+    .enum(['notFree', 'full', 'tooManyBookings', 'tooFar', 'inProgress'])
     .describe(
-      'notFree: no such slot or taken; full: every seat of the meeting is taken; tooManyBookings: this phone already has 3 bookings to come; inProgress: the first request with this Idempotency-Key is still running, retry after `Retry-After` seconds',
+      'notFree: no such slot or taken; full: every seat of the meeting is taken; tooManyBookings: this phone already has 15 bookings to come; tooFar: the time is more than 31 days ahead; inProgress: the first request with this Idempotency-Key is still running, retry after `Retry-After` seconds',
     ),
 });
 

@@ -5,7 +5,7 @@ import type { App } from 'supertest/types.js';
 
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { isoWeekday, startOfDay, todayIn } from '../src/schedule/local-time.js';
-import { bookAsClient, signUpOwner, userIdOf } from './helpers.js';
+import { bookAsClient, nextMonday, signUpOwner, userIdOf } from './helpers.js';
 import { createTestApp } from './test-app.js';
 
 let app: INestApplication<App>;
@@ -22,10 +22,10 @@ afterAll(async () => {
 
 const http = () => request(app.getHttpServer());
 
-// A Monday far ahead, Moscow (UTC+3): the window is 10:00–13:00 in hourly slots, the first at 07:00Z.
+// The next Monday within the month ahead, Moscow (UTC+3): the window is 10:00–13:00 in hourly slots, the first at 07:00Z.
 const slot = (index: number) => ({
-  startsAt: `2030-01-07T${String(7 + index).padStart(2, '0')}:00:00.000Z`,
-  endsAt: `2030-01-07T${String(8 + index).padStart(2, '0')}:00:00.000Z`,
+  startsAt: `${nextMonday()}T${String(7 + index).padStart(2, '0')}:00:00.000Z`,
+  endsAt: `${nextMonday()}T${String(8 + index).padStart(2, '0')}:00:00.000Z`,
 });
 const phone = () => `+7999${randomUUID().replace(/\D/g, '').padEnd(7, '1').slice(0, 7)}`;
 

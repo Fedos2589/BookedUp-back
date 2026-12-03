@@ -5,7 +5,7 @@ import type { App } from 'supertest/types.js';
 
 import { hashRandomToken, newRandomToken } from '../src/common/random-token.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { clientSession, signUpOwner } from './helpers.js';
+import { clientSession, nextTuesday, signUpOwner } from './helpers.js';
 import { createTestApp } from './test-app.js';
 
 let app: INestApplication<App>;
@@ -118,8 +118,8 @@ describe('GET /public/businesses/:slug/my-bookings', () => {
   });
 });
 
-// Tuesday 2030-01-08, Moscow: the master works 10:00–12:00 (07:00Z–09:00Z) in hour slots.
-const at = (hour: number) => new Date(`2030-01-08T${String(hour).padStart(2, '0')}:00:00.000Z`);
+// A Tuesday within the month ahead, Moscow: the master works 10:00–12:00 (07:00Z–09:00Z) in hour slots.
+const at = (hour: number) => new Date(`${nextTuesday()}T${String(hour).padStart(2, '0')}:00:00.000Z`);
 const slot = (hour: number) => ({ startsAt: at(hour).toISOString(), endsAt: at(hour + 1).toISOString() });
 
 describe('cancel and move my booking', () => {
@@ -193,6 +193,18 @@ describe('cancel and move my booking', () => {
       .get(`/public/bookings/${token}`)
       .expect(200)
       .expect((r) => expect(r.body.booking).toMatchObject(slot(8)));
+  });
+
+  it('refuses to move a booking more than a month ahead with 409 tooFar', async () => {
+    const t = await withSchedule();
+    const booking = await t.book(t.holder.id, 7);
+    const far = new Date(at(8).getTime() + 35 * 86_400_000);
+
+    const res = await act(t.business.slug, booking.id, t.session.cookie)
+      .move({ startsAt: far.toISOString(), endsAt: new Date(far.getTime() + 3600_000).toISOString() })
+      .expect(409);
+
+    expect(res.body.code).toBe('tooFar');
   });
 
   it('cancels and moves a dependent’s booking: the guardian’s phone is the session’s', async () => {
