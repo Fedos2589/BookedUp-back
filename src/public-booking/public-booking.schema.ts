@@ -15,6 +15,7 @@ export const publicBusinessSchema = z.object({
   channels: availableChannelsSchema.describe('Which channels the booker may turn on for a booking'),
   pushKey: z.string().nullable().describe('The VAPID public key a browser subscribes with; null when push is off'),
   masters: z.array(z.object({ id: z.uuid(), name: z.string(), scheduleMode: z.enum(ScheduleMode) })),
+  maxDaysAhead: z.int().describe('How many days after today (business clock) a visitor may book or move to'),
   clientSignIn: z
     .boolean()
     .describe('Telegram is on, so a client can confirm a phone and book; false: call the business'),
@@ -105,7 +106,7 @@ export const managedBookingConflictSchema = bookingConflictSchema.omit({ code: t
 });
 
 export const publicMoveConflictSchema = bookingConflictSchema.omit({ code: true }).extend({
-  code: z.enum(['notFree', 'full', 'badTransition']),
+  code: z.enum(['notFree', 'full', 'badTransition', 'tooFar']),
 });
 
 // One of the signed-in client's bookings at this business: theirs, or a dependent's (`clientName` says whose).

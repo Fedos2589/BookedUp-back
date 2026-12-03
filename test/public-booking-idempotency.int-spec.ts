@@ -18,9 +18,10 @@ afterAll(async () => {
 });
 
 // The next Monday within the month ahead; the master works 10:00–13:00 Moscow time in hourly slots (07:00Z, 08:00Z, 09:00Z).
+const monday = nextMonday();
 const slot = (index: number) => ({
-  startsAt: `${nextMonday()}T${String(7 + index).padStart(2, '0')}:00:00.000Z`,
-  endsAt: `${nextMonday()}T${String(8 + index).padStart(2, '0')}:00:00.000Z`,
+  startsAt: `${monday}T${String(7 + index).padStart(2, '0')}:00:00.000Z`,
+  endsAt: `${monday}T${String(8 + index).padStart(2, '0')}:00:00.000Z`,
 });
 const newPhone = () => `+7999${randomUUID().replace(/\D/g, '').padEnd(7, '1').slice(0, 7)}`;
 

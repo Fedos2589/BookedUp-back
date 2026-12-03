@@ -47,6 +47,7 @@ describe('GET /public/businesses/:slug', () => {
         { id: adam!.id, name: 'Adam', scheduleMode: 'HOURS' },
         { id: zoe!.id, name: 'Zoe', scheduleMode: 'HOURS' },
       ],
+      maxDaysAhead: 31,
       clientSignIn: false,
     });
   });
@@ -61,6 +62,14 @@ describe('GET /public/businesses/:slug', () => {
     expect(res.body.masters).toEqual([]);
   });
 
+  it('tells how many days ahead a visitor may book', async () => {
+    const owner = await signUpOwner(app);
+
+    const res = await http().get(`/public/businesses/${owner.business.slug}`).expect(200);
+
+    expect(res.body.maxDaysAhead).toBe(31);
+  });
+
   it('is 404 for an unknown slug and 400 for a malformed one', async () => {
     await http().get('/public/businesses/no-such-business-at-all').expect(404);
     await http().get('/public/businesses/A_B').expect(400);
@@ -70,6 +79,16 @@ describe('GET /public/businesses/:slug', () => {
     const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
     const operation = document.paths['/public/businesses/{slug}']?.get;
     expect(operation?.tags).toEqual(['public-booking']);
+  });
+
+  it('lists tooFar among the 409 codes of a booking and of both moves', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const conflicts = [
+      document.paths['/public/businesses/{slug}/bookings']?.post,
+      document.paths['/public/businesses/{slug}/my-bookings/{id}']?.patch,
+      document.paths['/public/bookings/{token}']?.patch,
+    ].map((operation) => JSON.stringify(operation?.responses?.['409']));
+    for (const conflict of conflicts) expect(conflict).toContain('tooFar');
   });
 });
 
@@ -450,6 +469,18 @@ describe('POST /public/businesses/:slug/bookings', () => {
         endsAt: new Date(`${near}T08:00:00.000Z`).toISOString(),
       })
       .expect(201);
+  });
+
+  it('offers the days of a range up to the horizon and none after it', async () => {
+    const t = await withSchedules();
+    const res = await http()
+      .get(`/public/businesses/${t.business.slug}/slots`)
+      .query({ from: plusDays(tuesday, 14), to: plusDays(tuesday, 44) })
+      .expect(200);
+    const days = new Set((res.body as { startsAt: string }[]).map((slot) => slot.startsAt.slice(0, 10)));
+    expect(days).toContain(plusDays(tuesday, 14));
+    expect(days).not.toContain(plusDays(tuesday, 35));
+    expect(days).not.toContain(plusDays(tuesday, 42));
   });
 
   it('is 404 for an unknown slug, 400 for a missing name, and 409 for another business’s master', async () => {

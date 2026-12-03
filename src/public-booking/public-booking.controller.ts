@@ -113,7 +113,7 @@ export class PublicBookingController {
   @Get('businesses/:slug/slots')
   @ApiOkResponse({
     description:
-      "Free slots starting on the days asked (business's clock), earliest first, from now on: hours slots and meetings with `capacity` and `booked`. Nothing about who booked.",
+      "Free slots starting on the days asked (business's clock), earliest first, from now on and up to 31 days ahead (later days are empty): hours slots and meetings with `capacity` and `booked`. Nothing about who booked.",
     schema: openApi(z.array(slotSchema)),
   })
   @ApiBadRequestResponse({
@@ -227,7 +227,7 @@ export class PublicBookingController {
   })
   @ApiConflictResponse({
     description:
-      'The new place is not a free slot (notFree) or has no seat left (full), or the booking has started or is not BOOKED / CONFIRMED (badTransition)',
+      'The new place is not a free slot (notFree) or has no seat left (full), is more than 31 days ahead (tooFar), or the booking has started or is not BOOKED / CONFIRMED (badTransition)',
     schema: openApi(publicMoveConflictSchema),
   })
   moveMine(
@@ -265,7 +265,7 @@ export class PublicBookingController {
   @ApiNotFoundResponse({ description: 'No booking with this token' })
   @ApiConflictResponse({
     description:
-      'The new place is not a free slot (notFree) or has no seat left (full), or the booking has started or is not BOOKED / CONFIRMED (badTransition)',
+      'The new place is not a free slot (notFree) or has no seat left (full), is more than 31 days ahead (tooFar), or the booking has started or is not BOOKED / CONFIRMED (badTransition)',
     schema: openApi(publicMoveConflictSchema),
   })
   move(

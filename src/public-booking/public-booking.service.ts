@@ -28,10 +28,11 @@ import type { PushOnInput } from '../notifications/push.schema.js';
 import { LinkTokensService } from '../notifications/link-tokens.service.js';
 import type { TelegramLinkDto } from '../notifications/link.schema.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { addDays, dateOfWall, startOfDay, todayIn, wallAt } from '../schedule/local-time.js';
+import { addDays, dateOfWall, startOfDay, wallAt } from '../schedule/local-time.js';
 import { holdsTime } from '../schedule/live-bookings.js';
 import { ScheduleService } from '../schedule/schedule.service.js';
 import type { PublicSlotsQuery, SlotDto } from '../schedule/schedule.schema.js';
+import { isTooFar, lastBookableDay, MAX_DAYS_AHEAD } from './booking-horizon.js';
 import { orderMasters } from './pick-master.js';
 import { canChange } from './can-change.js';
 import { manageLink } from './manage-token.js';
@@ -47,11 +48,6 @@ import type {
 
 // Bookings to come that hold time (not cancelled) that one phone may have at a business.
 const MAX_AHEAD = 15;
-// How far ahead a visitor may book or move: this many days after today on the business's clock, today included.
-const MAX_DAYS_AHEAD = 31;
-
-const isTooFar = (timeZone: string, startsAt: Date, now: Date) =>
-  dateOfWall(wallAt(timeZone, startsAt.getTime())) > addDays(todayIn(timeZone, now), MAX_DAYS_AHEAD);
 
 const tooFar = () =>
   new ConflictException({
@@ -111,11 +107,7 @@ export class PublicBookingService {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  private async assertNotTooFar(businessId: string, { startsAt }: MoveInput, now: Date): Promise<void> {
-    const { timeZone } = await this.prisma.business.findUniqueOrThrow({
-      where: { id: businessId },
-      select: { timeZone: true },
-    });
+  private assertNotTooFar(timeZone: string, { startsAt }: MoveInput, now: Date): void {
     if (isTooFar(timeZone, startsAt, now)) throw tooFar();
   }
 
@@ -151,6 +143,7 @@ export class PublicBookingService {
       channels: this.channels.available(),
       pushKey: this.channels.pushKey(),
       masters: business.staff,
+      maxDaysAhead: MAX_DAYS_AHEAD,
       clientSignIn: this.channels.isOn('TELEGRAM'), // the bot's token and username go together (env.ts)
     };
   }
@@ -184,8 +177,10 @@ export class PublicBookingService {
   async slots(slug: string, query: PublicSlotsQuery): Promise<SlotDto[]> {
     const { id: businessId, timeZone } = await this.businessOf(slug);
     const now = new Date();
-    const slots = await this.schedule.slots(businessId, query, now);
-    return slots.filter((slot) => !isTooFar(timeZone, new Date(slot.startsAt), now));
+    // Days past the horizon are not asked for, so they are not built only to be thrown away.
+    const last = lastBookableDay(timeZone, now);
+    if (query.from > last) return [];
+    return this.schedule.slots(businessId, { ...query, to: query.to < last ? query.to : last }, now);
   }
 
   // Books a slot for the signed-in client: their confirmed phone (never one from the body) and the name typed.
@@ -279,14 +274,18 @@ export class PublicBookingService {
 
   // The booking `id` if it is the session's phone's at this slug's business; 404 otherwise, the same as a
   // missing one, so an id of someone else's says nothing.
-  private async ownBooking(slug: string, id: string, { phone }: ClientSession): Promise<string> {
-    const businessId = await this.businessIdOf(slug);
+  private async ownBooking(
+    slug: string,
+    id: string,
+    { phone }: ClientSession,
+  ): Promise<{ businessId: string; timeZone: string }> {
+    const { id: businessId, timeZone } = await this.businessOf(slug);
     const found = await this.prisma.appointment.findFirst({
       where: { id, ...this.ownedBy(businessId, phone) },
       select: { id: true },
     });
     if (!found) throw new NotFoundException();
-    return businessId;
+    return { businessId, timeZone };
   }
 
   private async myBooking(businessId: string, id: string, now: Date): Promise<MyBookingDto> {
@@ -299,15 +298,15 @@ export class PublicBookingService {
 
   async cancelMine(slug: string, id: string, client: ClientSession): Promise<MyBookingDto> {
     const now = new Date();
-    const businessId = await this.ownBooking(slug, id, client);
+    const { businessId } = await this.ownBooking(slug, id, client);
     await this.appointments.cancelOnline(businessId, id, now);
     return this.myBooking(businessId, id, now);
   }
 
   async moveMine(slug: string, id: string, input: MoveInput, client: ClientSession): Promise<MyBookingDto> {
     const now = new Date();
-    const businessId = await this.ownBooking(slug, id, client);
-    await this.assertNotTooFar(businessId, input, now);
+    const { businessId, timeZone } = await this.ownBooking(slug, id, client);
+    this.assertNotTooFar(timeZone, input, now);
     await this.appointments.moveOnline(businessId, id, input, now);
     return this.myBooking(businessId, id, now);
   }
@@ -427,13 +426,13 @@ export class PublicBookingService {
   }
 
   // The booking's ids, and its business's slug (the manage link needs it).
-  private async idsOf(token: string): Promise<{ id: string; businessId: string; slug: string }> {
+  private async idsOf(token: string): Promise<{ id: string; businessId: string; slug: string; timeZone: string }> {
     const found = await this.prisma.appointment.findUnique({
       where: { manageTokenHash: hashRandomToken(token) },
-      select: { id: true, businessId: true, business: { select: { slug: true } } },
+      select: { id: true, businessId: true, business: { select: { slug: true, timeZone: true } } },
     });
     if (!found) throw new NotFoundException();
-    return { id: found.id, businessId: found.businessId, slug: found.business.slug };
+    return { id: found.id, businessId: found.businessId, slug: found.business.slug, timeZone: found.business.timeZone };
   }
 
   async cancel(token: string): Promise<ManagedBookingDto> {
@@ -446,8 +445,8 @@ export class PublicBookingService {
   // Another slot, the same master's unless `staffId` says otherwise; the checks are booking's.
   async move(token: string, input: MoveInput): Promise<ManagedBookingDto> {
     const now = new Date();
-    const { id, businessId } = await this.idsOf(token);
-    await this.assertNotTooFar(businessId, input, now);
+    const { id, businessId, timeZone } = await this.idsOf(token);
+    this.assertNotTooFar(timeZone, input, now);
     await this.appointments.moveOnline(businessId, id, input, now);
     return this.managedBy(token, now);
   }

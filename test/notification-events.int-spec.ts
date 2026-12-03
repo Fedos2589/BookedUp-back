@@ -23,9 +23,10 @@ afterAll(async () => {
 const http = () => request(app.getHttpServer());
 
 // The next Monday within the month ahead, Moscow (UTC+3): the window is 10:00–13:00 in hourly slots, the first at 07:00Z.
+const monday = nextMonday();
 const slot = (index: number) => ({
-  startsAt: `${nextMonday()}T${String(7 + index).padStart(2, '0')}:00:00.000Z`,
-  endsAt: `${nextMonday()}T${String(8 + index).padStart(2, '0')}:00:00.000Z`,
+  startsAt: `${monday}T${String(7 + index).padStart(2, '0')}:00:00.000Z`,
+  endsAt: `${monday}T${String(8 + index).padStart(2, '0')}:00:00.000Z`,
 });
 const phone = () => `+7999${randomUUID().replace(/\D/g, '').padEnd(7, '1').slice(0, 7)}`;
 
