@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Dump the database to $BACKUP_DIR (default /var/backups/bookedup), keep 48 hours of dumps, send the dump off-site
-# with restic and ping $BACKUP_PING_URL (healthchecks.io; /fail on any failure).
-# OFFSITE=optional: a failed off-site copy only warns and pings /fail (a deploy needs the local dump, not B2).
+# with restic and ping $BACKUP_PING_URL (healthchecks.io). A failed dump pings /fail at once. A failed off-site copy is
+# retried (OFFSITE_ATTEMPTS times, OFFSITE_RETRY_DELAY seconds apart); if it still fails there is no ping at all, and
+# healthchecks.io alerts when the success ping stays away longer than its period + grace: one B2 hiccup mails nobody.
+# OFFSITE=optional: a failed off-site copy does not fail the script (a deploy needs the local dump, not B2).
 # The last line it prints is the dump's path. Usage: backup.sh
 set -euo pipefail
 # dumps hold everything: only the owner reads them
@@ -34,11 +36,13 @@ ping() { # [suffix]: a failed ping must not hide the real exit code
     curl -fsS -m 10 --retry 3 "$BACKUP_PING_URL$1" >/dev/null || true
   fi
 }
-# any failure pings /fail, also a lock that never came free (so this is set before the lock)
+offsite_failed=
+# any failure pings /fail, also a lock that never came free (so this is set before the lock); except a failed off-site
+# copy: it stays silent and healthchecks.io notices the missing success ping
 cleanup() {
   local rc=$?
   rm -f "$tmp"
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne 0 ] && [ -z "$offsite_failed" ]; then
     ping /fail
   fi
 }
@@ -73,6 +77,18 @@ offsite() {
     --keep-monthly 11 || return 1
 }
 
+offsite_with_retries() {
+  local attempt=1 attempts=${OFFSITE_ATTEMPTS:-3}
+  until offsite; do
+    if [ "$attempt" -ge "$attempts" ]; then
+      return 1
+    fi
+    echo "off-site attempt $attempt of $attempts failed, retrying" >&2
+    attempt=$((attempt + 1))
+    sleep "${OFFSITE_RETRY_DELAY:-60}"
+  done
+}
+
 docker compose exec -T postgres pg_dump -U bookedup -Fc bookedup >"$tmp"
 if [ ! -s "$tmp" ]; then
   echo "empty dump" >&2
@@ -85,13 +101,12 @@ find "$BACKUP_DIR" -maxdepth 1 \( -name 'bookedup-*.dump' -o -name 'bookedup-*.d
 if [ -z "${RESTIC_REPOSITORY:-}" ]; then
   # no success ping: a server without off-site copies must alert
   echo "RESTIC_REPOSITORY is not set: NO off-site copy was made" >&2
-elif offsite; then
+elif offsite_with_retries; then
   ping ""
-elif [ "${OFFSITE:-required}" = optional ]; then
-  echo "the off-site copy FAILED; the local dump is kept" >&2
-  ping /fail
 else
-  exit 1
+  offsite_failed=1
+  echo "the off-site copy FAILED; the local dump is kept" >&2
+  [ "${OFFSITE:-required}" = optional ] || exit 1
 fi
 
 echo "$BACKUP_DIR/$name"

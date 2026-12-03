@@ -55,7 +55,8 @@ dump this deploy took (the deploy prints its path as «restore point») — see 
   bucket has Object Lock (30 days, governance) and the server's key can't lift it: a deleted file only gets hidden
   and stays readable for 30 days, so a break-in can't wipe the history.
 - Up to one hour of data may be lost in a crash (no WAL archiving).
-- Two pings on healthchecks.io: `bookedup-backup` (silent for 2 h → alert) and `bookedup-restore` (weekly restore
+- Two pings on healthchecks.io: `bookedup-backup` (period 1 h, grace 3 h → alert; a failed dump pings `/fail` at once, a failed B2 copy is retried
+  3 times and then stays silent, so one B2 hiccup mails nobody, but 3 h without a copy does) and `bookedup-restore` (weekly restore
   check from the bucket, not from the local copy).
 - Log: `/var/log/bookedup-backup.log`. Run by hand: `/opt/bookedup/backup.sh`, `/opt/bookedup/offsite-check.sh`.
 
