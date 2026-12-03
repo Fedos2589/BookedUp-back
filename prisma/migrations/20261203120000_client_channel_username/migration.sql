@@ -1,4 +1,4 @@
--- The Telegram @username of the person who connected the chat, without the @ (Telegram: 5 to 32 characters).
+-- The Telegram @username of the person who connected the chat, without the @ (Telegram allows 5 to 32; we accept 1 to 32).
 -- Only a Telegram row can have one.
 ALTER TABLE "client_channels" ADD COLUMN "username" TEXT;
 ALTER TABLE "client_channels" ADD CONSTRAINT "client_channels_username"

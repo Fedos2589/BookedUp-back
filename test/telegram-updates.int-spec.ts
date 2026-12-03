@@ -6,6 +6,7 @@ import type { App } from 'supertest/types.js';
 import { hashRandomToken } from '../src/common/random-token.js';
 import { TelegramClient } from '../src/notifications/channels/telegram.client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { ensureCardTelegram } from '../src/notifications/client-channels.js';
 import { onlineBooking, signUpOwner } from './helpers.js';
 import { createTestApp } from './test-app.js';
 
@@ -41,13 +42,13 @@ const tokenOf = (res: request.Response) => (res.body.url as string).split('start
 
 // What Telegram sends when someone presses Start on a t.me link.
 let updateId = 0;
-const start = (token: string, chatId: number, languageCode?: string) => ({
+const start = (token: string, chatId: number, languageCode?: string, username?: string) => ({
   update_id: ++updateId,
   message: {
     message_id: 1,
     text: `/start ${token}`,
     chat: { id: chatId, type: 'private' },
-    from: { id: chatId, language_code: languageCode },
+    from: { id: chatId, language_code: languageCode, username },
   },
 });
 
@@ -273,5 +274,75 @@ describe('POST /telegram/webhook', () => {
 
     call.mockRejectedValue(new Error('Telegram: Forbidden (403)'));
     await webhook(start('x'.repeat(43), chatId())).expect(200);
+  });
+});
+
+describe("the chat's Telegram @username", () => {
+  const press = async (b: Awaited<ReturnType<typeof onlineBooking>>, chat: number, username?: string) => {
+    const link = await http().post(`/public/bookings/${b.token}/telegram-link`).send({ locale: 'en' }).expect(201);
+    await webhook(start(tokenOf(link), chat, undefined, username)).expect(200);
+  };
+  const usernames = async (businessId: string, address: string) =>
+    (await prisma.clientChannel.findMany({ where: { businessId, kind: 'TELEGRAM', address } })).map((c) => c.username);
+
+  it('is stored from Start, and replaced or dropped when the same booking presses Start again', async () => {
+    const b = await onlineBooking(app);
+    const chat = chatId();
+
+    await press(b, chat, 'ira_q');
+    expect(await usernames(b.business.id, String(chat))).toEqual(['ira_q']);
+
+    await press(b, chat, 'ira_new');
+    expect(await usernames(b.business.id, String(chat))).toEqual(['ira_new']);
+
+    await press(b, chat);
+    expect(await usernames(b.business.id, String(chat))).toEqual([null]);
+  });
+
+  it('is updated on every row of the chat in the business, not only the booking pressed, and not in another business', async () => {
+    const b = await onlineBooking(app);
+    const chat = chatId();
+    await press(b, chat, 'old');
+    // A second row of the same chat on the same card (as another booking would write), and the same chat
+    // in another business.
+    await prisma.clientChannel.create({
+      data: {
+        businessId: b.business.id,
+        clientId: b.clientId,
+        kind: 'TELEGRAM',
+        address: String(chat),
+        locale: 'en',
+        username: 'old',
+      },
+    });
+    const elsewhere = await onlineBooking(app);
+    await press(elsewhere, chat, 'theirs');
+
+    await press(b, chat, 'new');
+
+    expect(await usernames(b.business.id, String(chat))).toEqual(['new', 'new']);
+    expect(await usernames(elsewhere.business.id, String(chat))).toEqual(['theirs']);
+  });
+
+  it("is kept on the card's own row that a sign-in adds for the same chat", async () => {
+    const b = await onlineBooking(app);
+    const chat = chatId();
+    await press(b, chat, 'ira_q');
+
+    await prisma.$transaction((tx) =>
+      ensureCardTelegram(tx, { businessId: b.business.id, clientId: b.clientId, chatId: String(chat), locale: 'en' }),
+    );
+
+    const card = await prisma.clientChannel.findFirstOrThrow({ where: { clientId: b.clientId, appointmentId: null } });
+    expect(card.username).toBe('ira_q');
+  });
+
+  it('does not stop the connection when Telegram sends a username we cannot keep', async () => {
+    const b = await onlineBooking(app);
+    const chat = chatId();
+
+    await press(b, chat, 'x'.repeat(40));
+
+    expect(await usernames(b.business.id, String(chat))).toEqual([null]);
   });
 });

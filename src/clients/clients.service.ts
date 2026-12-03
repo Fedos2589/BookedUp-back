@@ -118,13 +118,18 @@ export class ClientsService {
       },
     });
     if (!row) throw new NotFoundException();
-    const visitCount = await this.prisma.appointment.count({ where: { businessId, clientId: id, status: 'DONE' } });
-    // The newest Telegram channel of this business that is on: the person is reachable there.
-    const channel = await this.prisma.clientChannel.findFirst({
-      where: { businessId, clientId: id, kind: 'TELEGRAM', disabledAt: null },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { username: true },
-    });
+    // A booking's chat hangs on the booking's client, so a guardian's Telegram sits on the dependent's card:
+    // the holder's card reads their dependents' too, a dependent's card their guardian's.
+    const cards = [id, ...(row.guardianId ? [row.guardianId] : []), ...row.dependents.map((d) => d.id)];
+    const [visitCount, channel] = await Promise.all([
+      this.prisma.appointment.count({ where: { businessId, clientId: id, status: 'DONE' } }),
+      // The newest Telegram channel of this business that is on: the person is reachable there.
+      this.prisma.clientChannel.findFirst({
+        where: { businessId, clientId: { in: cards }, kind: 'TELEGRAM', disabledAt: null },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { username: true },
+      }),
+    ]);
     const { dependents, ...client } = row;
     return { ...toDto(client), dependents, visitCount, telegram: channel };
   }

@@ -17,7 +17,16 @@ const startUpdate = z.object({
   message: z.object({
     text: z.string().regex(/^\/start \S{1,128}$/),
     chat: z.object({ id: z.number().int() }),
-    from: z.object({ language_code: z.string().optional(), username: z.string().max(32).optional() }).optional(),
+    from: z
+      .object({
+        language_code: z.string().optional(),
+        username: z
+          .string()
+          .regex(/^\w{1,32}$/)
+          .optional()
+          .catch(undefined),
+      })
+      .optional(),
   }),
 });
 

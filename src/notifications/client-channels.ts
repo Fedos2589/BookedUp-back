@@ -42,12 +42,6 @@ export async function turnClientChannelOn(tx: Prisma.TransactionClient, on: Clie
       data: { keys: on.keys },
     });
   }
-  if (!channel && kind === 'TELEGRAM') {
-    await tx.clientChannel.updateMany({
-      where: { businessId, appointmentId, clientId, kind, address },
-      data: { username: on.username ?? null },
-    });
-  }
   // A chat that never worked answers again: the other bookings of this business it was switched off for hear
   // it too (the dispatcher switches off every channel with an address that never worked). Telegram only: a
   // gone push endpoint never comes back, and a WhatsApp number the client switched off (or whose card changed its
@@ -57,6 +51,12 @@ export async function turnClientChannelOn(tx: Prisma.TransactionClient, on: Clie
     await tx.clientChannel.updateMany({
       where: { businessId, kind, address, disabledAt: { not: null }, optedOutAt: null },
       data: { disabledAt: null },
+    });
+    // The @username belongs to the chat, not to one booking: every row of it in this business says what
+    // Telegram said last, whichever one the card reads.
+    await tx.clientChannel.updateMany({
+      where: { businessId, kind, address },
+      data: { username: on.username ?? null },
     });
   }
   if (!channel) return false;
@@ -99,14 +99,19 @@ export async function switchClientChannelOff(
 // event, so the confirmation reaches it. A row the client switched off (`opted_out_at`) is left as it is: a
 // new booking is no «yes» to the old «no». One the dispatcher gave up on (`disabled_at` alone) comes back on:
 // the sign-in has just shown the chat alive. A row already on stays untouched (its language too). No
-// CHANNEL_ON event: the booking's own messages are the first ones.
+// CHANNEL_ON event: the booking's own messages are the first ones. The row takes the @username the chat has
+// on its other rows in this business.
 export async function ensureCardTelegram(
   tx: Prisma.TransactionClient,
   card: { businessId: string; clientId: string; chatId: string; locale: string },
 ): Promise<void> {
   await tx.$executeRaw`
-    INSERT INTO client_channels (business_id, client_id, appointment_id, kind, address, locale)
-    VALUES (${card.businessId}::uuid, ${card.clientId}::uuid, NULL, 'TELEGRAM'::"ChannelKind", ${card.chatId}, ${card.locale})
+    INSERT INTO client_channels (business_id, client_id, appointment_id, kind, address, locale, username)
+    VALUES (${card.businessId}::uuid, ${card.clientId}::uuid, NULL, 'TELEGRAM'::"ChannelKind", ${card.chatId}, ${card.locale},
+            (SELECT username FROM client_channels
+              WHERE business_id = ${card.businessId}::uuid AND kind = 'TELEGRAM' AND address = ${card.chatId}
+                AND username IS NOT NULL
+              ORDER BY created_at DESC LIMIT 1))
     ON CONFLICT (business_id, client_id, kind, address, appointment_id)
     DO UPDATE SET disabled_at = NULL
     WHERE client_channels.disabled_at IS NOT NULL AND client_channels.opted_out_at IS NULL`;
