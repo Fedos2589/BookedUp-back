@@ -140,7 +140,7 @@ export class ClientsService {
     actor: AuthUser,
     businessId: string,
     id: string,
-    { limit, offset, cursor }: HistoryPaging,
+    { limit, cursor }: HistoryPaging,
   ): Promise<ClientAppointmentsPageDto> {
     if (!(await this.prisma.client.findFirst({ where: { id, businessId }, select: { id: true } }))) {
       throw new NotFoundException();
@@ -158,7 +158,6 @@ export class ClientsService {
         orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
         // One more than asked: only to know there is a next page.
         take: limit + 1,
-        skip: cursor ? 0 : offset,
       }),
       this.prisma.appointment.count({ where }),
     ]);

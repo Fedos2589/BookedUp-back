@@ -447,11 +447,10 @@ describe("a client's bookings", () => {
     expect(all.body.items[0]).toMatchObject({ staffId: mine.id, status: 'CANCELLED', clientName: 'Olga' });
     expect(days(own)).toEqual(['03', '01']);
     expect(own.body.total).toBe(2);
-    expect(
-      (await http().get(url).query({ limit: 1, offset: 1 }).set('Cookie', owner.cookie).expect(200)).body,
-    ).toMatchObject({
-      total: 3,
-    });
+    // `offset` is gone from the history: it is ignored, the first page comes back.
+    const ignored = await http().get(url).query({ limit: 1, offset: 1 }).set('Cookie', owner.cookie).expect(200);
+    expect(days(ignored)).toEqual(['03']);
+    expect(ignored.body).toMatchObject({ total: 3 });
   });
 
   describe('by cursor', () => {
