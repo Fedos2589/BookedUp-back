@@ -99,10 +99,10 @@ export const clientConflictSchema = z.object({
 export const pagingSchema = z.object(pagingQuery);
 export type Paging = z.infer<typeof pagingSchema>;
 
-// The history also pages by cursor: from the `nextCursor` of the last page, with no gaps or repeats when a
-// booking is added meanwhile. With a cursor `offset` is ignored.
+// The history pages by cursor only: from the `nextCursor` of the last page, with no gaps or repeats when a
+// booking is added meanwhile. No `offset`: an unknown query key is dropped.
 export const historyPagingSchema = z.object({
-  ...pagingQuery,
+  limit: pagingQuery.limit,
   cursor: cursorSchema.optional().describe('`nextCursor` of the previous page'),
 });
 export type HistoryPaging = z.infer<typeof historyPagingSchema>;
