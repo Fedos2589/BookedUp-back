@@ -54,6 +54,8 @@ dump this deploy took (the deploy prints its path as «restore point») — see 
 - Every dump also goes to B2 with restic (encrypted on the server): 48 hourly, 30 daily, 12 weekly, 11 monthly. The
   bucket has Object Lock (30 days, governance) and the server's key can't lift it: a deleted file only gets hidden
   and stays readable for 30 days, so a break-in can't wipe the history.
+  restic keeps its cache in `/var/backups/bookedup/.restic-cache`: without it every run downloads the repository's
+  index and snapshots again (about 20 000 B2 reads in 8 days). Deleting the directory is safe, it refills.
 - Up to one hour of data may be lost in a crash (no WAL archiving).
 - Two pings on healthchecks.io: `bookedup-backup` (period 1 h, grace 3 h → alert; a failed dump pings `/fail` at once, a failed B2 copy is retried
   3 times and then stays silent, so one B2 hiccup mails nobody, but 3 h without a copy does) and `bookedup-restore` (weekly restore

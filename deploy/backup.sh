@@ -17,6 +17,10 @@ fi
 BACKUP_DIR=${BACKUP_DIR:-/var/backups/bookedup}
 mkdir -p "$BACKUP_DIR"
 BACKUP_DIR=$(realpath "$BACKUP_DIR")
+# restic's cache of the repository's index and snapshots: without it every run downloads them from B2 again (the
+# bulk of the B2 transactions). Inside BACKUP_DIR: owned by this user, and the dump cleanup below only matches dump names.
+RESTIC_CACHE_DIR=${RESTIC_CACHE_DIR:-$BACKUP_DIR/.restic-cache}
+mkdir -p "$RESTIC_CACHE_DIR"
 cd "$(dirname "$0")"
 
 # RESTIC_*, AWS_* and BACKUP_PING_URL come from .env (the environment wins if .env is absent, as in checks)
@@ -56,7 +60,8 @@ flock -w 900 9
 # --retry-lock: forget needs the repository to itself and waits for offsite-check.sh's restore and check to finish
 restic() {
   docker run --rm --user "$(id -u):$(id -g)" -e RESTIC_REPOSITORY -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID \
-    -e AWS_SECRET_ACCESS_KEY -v "$BACKUP_DIR:/backups:ro" restic/restic:0.17.3 --no-cache --retry-lock 10m "$@"
+    -e AWS_SECRET_ACCESS_KEY -e RESTIC_CACHE_DIR=/cache -v "$BACKUP_DIR:/backups:ro" -v "$RESTIC_CACHE_DIR:/cache" \
+    restic/restic:0.17.3 --retry-lock 10m "$@"
 }
 
 # Every step ends in `|| return 1`: set -e is off inside a function called from an `if`.
