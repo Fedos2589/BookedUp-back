@@ -22,6 +22,9 @@ if [ -f .env ]; then
 fi
 export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 MAX_AGE_MIN=${MAX_AGE_MIN:-120}
+# the same restic cache as backup.sh (see there)
+RESTIC_CACHE_DIR=${RESTIC_CACHE_DIR:-${BACKUP_DIR:-/var/backups/bookedup}/.restic-cache}
+mkdir -p "$RESTIC_CACHE_DIR"
 
 tmp=$(mktemp -d)
 cleanup() {
@@ -37,7 +40,8 @@ trap cleanup EXIT
 # --retry-lock: a restore or check waits instead of failing when a backup's forget has the repository
 restic() {
   docker run --rm --user "$(id -u):$(id -g)" -e RESTIC_REPOSITORY -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID \
-    -e AWS_SECRET_ACCESS_KEY -v "$tmp:/restore" restic/restic:0.17.3 --no-cache --retry-lock 10m "$@"
+    -e AWS_SECRET_ACCESS_KEY -e RESTIC_CACHE_DIR=/cache -v "$tmp:/restore" -v "$RESTIC_CACHE_DIR:/cache" \
+    restic/restic:0.17.3 --retry-lock 10m "$@"
 }
 
 if [ -z "${RESTIC_REPOSITORY:-}" ]; then
