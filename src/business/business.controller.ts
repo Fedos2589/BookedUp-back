@@ -16,6 +16,8 @@ import { MayInBusiness, MemberOfBusiness } from './business.policy.js';
 import {
   type MemberBusiness,
   memberBusinessSchema,
+  type SetContactsInput,
+  setContactsSchema,
   type SetRemindersInput,
   setRemindersSchema,
 } from './business.schema.js';
@@ -55,5 +57,23 @@ export class BusinessController {
     @Body({ schema: setRemindersSchema }) body: SetRemindersInput,
   ): Promise<MemberBusiness> {
     return this.businesses.setReminders(userId, businessId, body);
+  }
+
+  @Put('contacts')
+  @MayInBusiness('manageSettings')
+  @ApiOkResponse({ description: 'The business with its new contacts', schema: openApi(memberBusinessSchema) })
+  @ApiBadRequestResponse({
+    description: 'A phone not in E.164 or a malformed Telegram username',
+    schema: openApi(validationErrorSchema),
+  })
+  @ApiUnauthorizedResponse({ description: 'No live session' })
+  @ApiForbiddenResponse({ description: 'Not the owner or an admin of this business, or no such business' })
+  @ApiTooManyRequestsResponse({ description: 'Too many requests; try again later' })
+  setContacts(
+    @CurrentUser('id') userId: string,
+    @Param('businessId', { schema: z.uuid() }) businessId: string,
+    @Body({ schema: setContactsSchema }) body: SetContactsInput,
+  ): Promise<MemberBusiness> {
+    return this.businesses.setContacts(userId, businessId, body);
   }
 }
