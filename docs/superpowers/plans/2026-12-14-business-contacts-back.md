@@ -34,7 +34,7 @@ write. The front's plan: `~/work/BookedUp-front/docs/plans/2026-12-14-business-c
 
 ## Tasks
 
-### - [ ] B1: the fields and setting them
+### - [x] B1: the fields and setting them
 
 **Files:** `prisma/schema.prisma`, a new migration in `prisma/migrations/`, `src/business/business.schema.ts`,
 `src/business/business.controller.ts`, `src/business/business.service.ts`, `test/reminder-settings.int-spec.ts`
