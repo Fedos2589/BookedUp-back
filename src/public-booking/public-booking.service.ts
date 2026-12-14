@@ -128,6 +128,8 @@ export class PublicBookingService {
         id: true,
         name: true,
         timeZone: true,
+        phone: true,
+        telegram: true,
         staff: {
           where: { archivedAt: null },
           select: { id: true, name: true, scheduleMode: true },
@@ -140,6 +142,8 @@ export class PublicBookingService {
       name: business.name,
       slug,
       timeZone: business.timeZone,
+      phone: business.phone,
+      telegramUsername: business.telegram,
       channels: this.channels.available(),
       pushKey: this.channels.pushKey(),
       masters: business.staff,
@@ -331,11 +335,12 @@ export class PublicBookingService {
         staff: { select: { name: true } },
         group: { select: { title: true } },
         oneOffSession: { select: { title: true } },
-        business: { select: { name: true, slug: true, timeZone: true } },
+        business: { select: { name: true, slug: true, timeZone: true, phone: true, telegram: true } },
       },
     });
+    const { telegram, ...business } = row.business;
     return {
-      business: row.business,
+      business: { ...business, telegramUsername: telegram },
       booking: {
         staffId: row.staffId,
         staffName: row.staff.name,

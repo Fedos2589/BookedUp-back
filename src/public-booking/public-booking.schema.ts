@@ -6,14 +6,16 @@ import { blankIsNone, clientName } from '../clients/clients.schema.js';
 import { instant, whenFieldsValid } from '../schedule/schedule.schema.js';
 import { AppointmentStatus, ScheduleMode } from '../generated/prisma/enums.js';
 
-// What a visitor sees of a business: its name and zone, and the masters they can book. Nothing
-// about clients.
+// What a visitor sees of a business: its name and zone, the masters they can book, and the
+// phone and Telegram the owner gave for clients (public on purpose). Nothing about clients.
 export const publicBusinessSchema = z.object({
   name: z.string(),
   slug: z.string(),
   timeZone: z.string(),
   channels: availableChannelsSchema.describe('Which channels the booker may turn on for a booking'),
   pushKey: z.string().nullable().describe('The VAPID public key a browser subscribes with; null when push is off'),
+  phone: z.string().nullable().describe('E.164; what a visitor may call, null when not given'),
+  telegramUsername: z.string().nullable().describe('Telegram username without @; null when not given'),
   masters: z.array(z.object({ id: z.uuid(), name: z.string(), scheduleMode: z.enum(ScheduleMode) })),
   maxDaysAhead: z.int().describe('How many days after today (business clock) a visitor may book or move to'),
   clientSignIn: z
@@ -85,7 +87,13 @@ export const manageTokenSchema = z
 // A booking as its booker sees it by the link: the business to show, the booking without any id or
 // client, and whether it can still be changed (live and not started).
 export const managedBookingSchema = z.object({
-  business: z.object({ name: z.string(), slug: z.string(), timeZone: z.string() }),
+  business: z.object({
+    name: z.string(),
+    slug: z.string(),
+    timeZone: z.string(),
+    phone: publicBusinessSchema.shape.phone,
+    telegramUsername: publicBusinessSchema.shape.telegramUsername,
+  }),
   booking: z.object({
     staffId: z.uuid(),
     staffName: z.string(),

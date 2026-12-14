@@ -44,6 +44,8 @@ export const signUpOwner = async (app: INestApplication<App>) => {
       slug: string;
       timeZone: string;
       reminderOffsets: number[];
+      phone: string | null;
+      telegram: string | null;
     },
   };
 };

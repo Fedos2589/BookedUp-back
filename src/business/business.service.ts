@@ -1,7 +1,12 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service.js';
-import { businessSelect, type MemberBusiness, type SetRemindersInput } from './business.schema.js';
+import {
+  businessSelect,
+  type MemberBusiness,
+  type SetContactsInput,
+  type SetRemindersInput,
+} from './business.schema.js';
 
 @Injectable()
 export class BusinessService {
@@ -26,6 +31,15 @@ export class BusinessService {
       where: { id: businessId },
       data: { reminderOffsets: [...offsets].sort((a, b) => a - b) },
     });
+    return this.describe(userId, businessId);
+  }
+
+  async setContacts(
+    userId: string,
+    businessId: string,
+    { phone, telegram }: SetContactsInput,
+  ): Promise<MemberBusiness> {
+    await this.prisma.business.update({ where: { id: businessId }, data: { phone, telegram } });
     return this.describe(userId, businessId);
   }
 }
