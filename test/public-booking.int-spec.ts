@@ -41,6 +41,8 @@ describe('GET /public/businesses/:slug', () => {
       name: business.name,
       slug: business.slug,
       timeZone: business.timeZone,
+      phone: null,
+      telegram: null,
       channels: { telegram: false, whatsapp: false, push: false, email: false },
       pushKey: null,
       masters: [
@@ -68,6 +70,20 @@ describe('GET /public/businesses/:slug', () => {
     const res = await http().get(`/public/businesses/${owner.business.slug}`).expect(200);
 
     expect(res.body.maxDaysAhead).toBe(31);
+  });
+
+  it("answers the business's phone and Telegram, null when not given", async () => {
+    const owner = await signUpOwner(app);
+    const url = `/public/businesses/${owner.business.slug}`;
+
+    expect((await http().get(url).expect(200)).body).toMatchObject({ phone: null, telegram: null });
+
+    await prisma.business.update({
+      where: { id: owner.business.id },
+      data: { phone: '+79161234567', telegram: 'my_studio' },
+    });
+
+    expect((await http().get(url).expect(200)).body).toMatchObject({ phone: '+79161234567', telegram: 'my_studio' });
   });
 
   it('is 404 for an unknown slug and 400 for a malformed one', async () => {

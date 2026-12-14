@@ -128,6 +128,8 @@ export class PublicBookingService {
         id: true,
         name: true,
         timeZone: true,
+        phone: true,
+        telegram: true,
         staff: {
           where: { archivedAt: null },
           select: { id: true, name: true, scheduleMode: true },
@@ -140,6 +142,8 @@ export class PublicBookingService {
       name: business.name,
       slug,
       timeZone: business.timeZone,
+      phone: business.phone,
+      telegram: business.telegram,
       channels: this.channels.available(),
       pushKey: this.channels.pushKey(),
       masters: business.staff,

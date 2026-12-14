@@ -14,6 +14,8 @@ export const publicBusinessSchema = z.object({
   timeZone: z.string(),
   channels: availableChannelsSchema.describe('Which channels the booker may turn on for a booking'),
   pushKey: z.string().nullable().describe('The VAPID public key a browser subscribes with; null when push is off'),
+  phone: z.string().nullable().describe('E.164; what a visitor may call, null when not given'),
+  telegram: z.string().nullable().describe('Telegram username without @; null when not given'),
   masters: z.array(z.object({ id: z.uuid(), name: z.string(), scheduleMode: z.enum(ScheduleMode) })),
   maxDaysAhead: z.int().describe('How many days after today (business clock) a visitor may book or move to'),
   clientSignIn: z

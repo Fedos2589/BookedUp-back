@@ -53,7 +53,7 @@ write. The front's plan: `~/work/BookedUp-front/docs/plans/2026-12-14-business-c
 **Check:** `npm run typecheck && npm run lint && npm test -- business-contacts reminder-settings`. Commit
 `feat(business): a phone and a Telegram for clients`.
 
-### - [ ] B2: the contacts in the public answer
+### - [x] B2: the contacts in the public answer
 
 **Files:** `src/public-booking/public-booking.schema.ts`, `src/public-booking/public-booking.service.ts`,
 `test/public-booking.int-spec.ts`.
