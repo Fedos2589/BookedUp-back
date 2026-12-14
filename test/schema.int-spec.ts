@@ -563,6 +563,26 @@ describe('appointments', () => {
   });
 });
 
+describe('business contacts', () => {
+  const setBusiness = async (data: { phone?: string; telegram?: string }) => {
+    const { id } = await createBusiness();
+    return prisma.business.update({ where: { id }, data });
+  };
+
+  it('refuses a phone that is not E.164', async () => {
+    await expect(setBusiness({ phone: '89161234567' })).rejects.toThrow(/"businesses_phone"/);
+    await expect(setBusiness({ phone: '' })).rejects.toThrow(/"businesses_phone"/);
+    await expect(setBusiness({ phone: '+79161234567' })).resolves.toBeDefined();
+  });
+
+  it('refuses a malformed Telegram username', async () => {
+    for (const telegram of ['@name', 'abc', '1name_x', 'studio_', '']) {
+      await expect(setBusiness({ telegram })).rejects.toThrow(/"businesses_telegram"/);
+    }
+    await expect(setBusiness({ telegram: 'my_studio' })).resolves.toBeDefined();
+  });
+});
+
 describe('clients', () => {
   const phone = () => `+7${unique().replace(/\D/g, '').padEnd(10, '0').slice(0, 10)}`;
   const holder = (businessId: string, p = phone()) =>

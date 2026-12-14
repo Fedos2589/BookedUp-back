@@ -39,6 +39,8 @@ describe('POST /auth/sign-up', () => {
         slug: body.business.slug,
         timeZone: 'Europe/Moscow',
         reminderOffsets: [1440],
+        phone: null,
+        telegram: null,
       },
     });
     const membership = await prisma.membership.findUnique({

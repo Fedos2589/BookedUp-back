@@ -29,11 +29,12 @@ export const setRemindersSchema = z.object({
 
 export type SetRemindersInput = z.infer<typeof setRemindersSchema>;
 
-// A Telegram username without the @ (the CHECK businesses_telegram holds the same pattern).
+// A Telegram username without the @: 5 to 32, the first a letter, the last not an underscore (the CHECK
+// businesses_telegram holds the same pattern).
 export const telegramUsername = z
   .string()
   .max(32)
-  .regex(/^[A-Za-z][A-Za-z0-9_]{4,31}$/, 'Not a Telegram username');
+  .regex(/^[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]$/, 'Not a Telegram username');
 
 // Both at once; null removes one.
 export const setContactsSchema = z.object({

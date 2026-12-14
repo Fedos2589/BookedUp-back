@@ -6,8 +6,8 @@ import { blankIsNone, clientName } from '../clients/clients.schema.js';
 import { instant, whenFieldsValid } from '../schedule/schedule.schema.js';
 import { AppointmentStatus, ScheduleMode } from '../generated/prisma/enums.js';
 
-// What a visitor sees of a business: its name and zone, and the masters they can book. Nothing
-// about clients.
+// What a visitor sees of a business: its name and zone, the masters they can book, and the
+// phone and Telegram the owner gave for clients (public on purpose). Nothing about clients.
 export const publicBusinessSchema = z.object({
   name: z.string(),
   slug: z.string(),

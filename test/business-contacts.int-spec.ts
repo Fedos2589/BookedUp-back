@@ -79,6 +79,7 @@ describe('business contacts', () => {
     ['a short phone', { phone: '+7123', telegram: null }],
     ['a phone without +', { phone: '89161234567', telegram: null }],
     ['a username with @', { phone: null, telegram: '@name' }],
+    ['a username ending with _', { phone: null, telegram: 'studio_' }],
     ['a too short username', { phone: null, telegram: 'abc' }],
     ['a username starting with a digit', { phone: null, telegram: '1name_x' }],
     ['a too long username', { phone: null, telegram: 'a'.repeat(33) }],

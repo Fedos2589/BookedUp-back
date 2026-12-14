@@ -43,7 +43,7 @@ model Business {
   reminderOffsets Int[]    @default([1440]) @map("reminder_offsets")
   /// What a client may call, E.164 (a CHECK constraint enforces it, as for clients.phone). null = not given.
   phone           String?
-  /// Telegram username without @, 5 to 32 of letters, digits and _, the first a letter (a CHECK
+  /// Telegram username without @, 5 to 32 of letters, digits and _, the first a letter, the last not _ (a CHECK
   /// constraint enforces it). Not derived from the phone. null = not given.
   telegram        String?
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
