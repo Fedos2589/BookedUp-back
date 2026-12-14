@@ -42,7 +42,7 @@ describe('GET /public/businesses/:slug', () => {
       slug: business.slug,
       timeZone: business.timeZone,
       phone: null,
-      telegram: null,
+      telegramUsername: null,
       channels: { telegram: false, whatsapp: false, push: false, email: false },
       pushKey: null,
       masters: [
@@ -76,14 +76,17 @@ describe('GET /public/businesses/:slug', () => {
     const owner = await signUpOwner(app);
     const url = `/public/businesses/${owner.business.slug}`;
 
-    expect((await http().get(url).expect(200)).body).toMatchObject({ phone: null, telegram: null });
+    expect((await http().get(url).expect(200)).body).toMatchObject({ phone: null, telegramUsername: null });
 
     await prisma.business.update({
       where: { id: owner.business.id },
       data: { phone: '+79161234567', telegram: 'my_studio' },
     });
 
-    expect((await http().get(url).expect(200)).body).toMatchObject({ phone: '+79161234567', telegram: 'my_studio' });
+    expect((await http().get(url).expect(200)).body).toMatchObject({
+      phone: '+79161234567',
+      telegramUsername: 'my_studio',
+    });
   });
 
   it('is 404 for an unknown slug and 400 for a malformed one', async () => {
@@ -602,6 +605,19 @@ describe('see and cancel by the link', () => {
     return token;
   };
 
+  it("shows the business's phone and Telegram to the booker of a booking", async () => {
+    const t = await withSchedules();
+    const { token } = await bookOnline(t, 7);
+    await prisma.business.update({
+      where: { id: t.business.id },
+      data: { phone: '+79161234567', telegram: 'my_studio' },
+    });
+
+    const res = await http().get(`/public/bookings/${token}`).expect(200);
+
+    expect(res.body.business).toMatchObject({ phone: '+79161234567', telegramUsername: 'my_studio' });
+  });
+
   it('shows the booking, its business and whether it can still change, and nothing of clients', async () => {
     const t = await withSchedules();
     const { id, token } = await bookOnline(t, 7);
@@ -609,7 +625,13 @@ describe('see and cancel by the link', () => {
     const res = await http().get(`/public/bookings/${token}`).expect(200);
 
     expect(res.body).toEqual({
-      business: { name: t.business.name, slug: t.business.slug, timeZone: t.business.timeZone },
+      business: {
+        name: t.business.name,
+        slug: t.business.slug,
+        timeZone: t.business.timeZone,
+        phone: null,
+        telegramUsername: null,
+      },
       booking: {
         staffId: t.hours.id,
         staffName: 'Hana',
