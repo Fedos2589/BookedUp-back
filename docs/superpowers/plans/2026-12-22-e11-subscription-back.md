@@ -159,7 +159,7 @@ Commit `feat(billing): Paddle env and plan catalog`.
     parseWebhook(rawBody: string, signature: string): Promise<SubscriptionEvent | null>; // null: not a subscription.* event
   }
   export interface SubscriptionEvent {
-    occurredAt: Date;
+    occurredAt: string; // as Paddle sent it: a Date would drop the microseconds that order events
     subscriptionId: string;
     customerId: string;
     businessId: string | null;
@@ -187,14 +187,16 @@ Commit `feat(billing): Paddle payment provider and billing module`.
 `back-nest`.
 
 - `POST /paddle/webhook` — `@ApiExcludeController() @Public() @SkipThrottle()`, `@HttpCode(200)`,
-  header `paddle-signature`, body from `req.rawBody`. Paddle off → 404 (tested in the new `test/paddle-off.int-spec.ts`; the other cases in the spec set `PADDLE_*`). Bad or missing signature → 401.
+  header `paddle-signature`, body from `req.rawBody`. Paddle off → 404 (tested in the new `test/paddle-off.int-spec.ts`; the other cases in the spec set `PADDLE_*`). Bad or missing signature (`InvalidWebhookSignatureError`, and only it)
+  → 401. `parseWebhook` → `null` (not a subscription event, or one it can't read) → 200, nothing.
 - `SubscriptionSyncService.apply(event: SubscriptionEvent): Promise<void>`: `businessId` null or not a business → warn, return.
   `planOf(priceId)` null (price replaced or a dashboard test price): a row with this `paddleSubscriptionId` exists →
   update only `status`, `cancelAt`, `currentPeriodEndsAt`, `eventAt` (same order guard), `plan`/`interval` stay —
   so a cancellation is never lost; no row → warn, return. Otherwise one statement:
   insert, or update by `paddleSubscriptionId` **only where `eventAt < event.occurredAt`** (raw
   `INSERT … ON CONFLICT (paddle_subscription_id) DO UPDATE … WHERE subscriptions.event_at < excluded.event_at
-AND subscriptions.business_id = excluded.business_id`), `businessId` in the row from the event, never changed on
+AND subscriptions.business_id = excluded.business_id`; the time goes in as `${event.occurredAt}::timestamptz`,
+  never through `new Date()`), `businessId` in the row from the event, never changed on
   update. An existing subscription of another business → warn, no change.
 - Int tests sign bodies themselves: header `ts=<unix>;h1=<hex HMAC-SHA256(secret, "<ts>:<body>")>`, payloads
   built by a helper in the spec (shape of Paddle's `subscription.created` / `subscription.updated`):
@@ -250,11 +252,12 @@ Commit `feat(billing): billing state endpoint and the manageBilling ability`.
 
 - `PUT …/billing/plan` `{ plan, interval }` → `204`; no live subscription → 409; `cancelAt` set (a scheduled
   cancel) or `PAST_DUE` → 409 «Resume the subscription or fix the payment in the portal» (Paddle refuses item changes
-  then; check in the sandbox in B8); same plan and interval →
+  then; check in the sandbox in B8); `TRIALING` → 409 «The plan can be changed once the trial ends» (Paddle takes
+  only `do_not_bill` during its trial); same plan and interval →
   204 without calling the provider. The row is **not** written here — the webhook brings the change.
 - `POST …/billing/portal` → `201 { url }`; no subscription at all (any status) → 409.
 - Both `manageBilling`. Int tests with the fake: the provider got the subscription id and the new `priceId`;
-  admin → 403; 409 cases (incl. scheduled cancel).
+  admin → 403; 409 cases (incl. scheduled cancel and `TRIALING`).
 
 **Check:** `npm run test:int -- billing`, typecheck, lint. Commit `feat(billing): change plan and open the Paddle portal`.
 
@@ -310,7 +313,7 @@ Commit `feat(billing): masters limited by plan`.
 No app code. Each Paddle write below is shown to the user before it is run.
 
 - In the sandbox also check what Paddle answers to `PUT …/billing/plan` on a subscription with a scheduled cancel
-  (B6 refuses it with 409 up front).
+  (B6 refuses it with 409 up front), and on a `TRIALING` subscription.
 - Remove `trial_period` from the six sandbox prices (`prices.update`, `trial_period: null`).
 - Read and report `settings.checkoutPaymentMethods`, `settings.tax`, `settings.balanceCurrency`; change nothing.
 - Create a sandbox client token (`clientTokens.create`) → the user puts it in `.env` as `PADDLE_CLIENT_TOKEN`.
@@ -323,7 +326,8 @@ No app code. Each Paddle write below is shown to the user before it is run.
   the access rule and the 402s; the double-subscription race (review focus 2); the known gap that the public client token lets anyone open a
   checkout with any `customData.businessId` (planning decisions); **go-live checklist** — live
   catalog with the same prices, live client token and notification to `https://bookedup.live/api/paddle/webhook`,
-  live price IDs in the server's env, and if production ran without Paddle for a while:
+  live price IDs in the server's env (the `PADDLE_*` block of `deploy/api.env.example`: without it billing is
+  silently off), no sandbox keys on `bookedup.live` (a test card would «pay» a subscription), and if production ran without Paddle for a while:
   `UPDATE businesses SET billing_exempt = true WHERE created_at < '<launch>'` to keep decision 4.
 
 **Check:** a sandbox checkout with the test card ends with a `subscriptions` row and `GET …/billing` →

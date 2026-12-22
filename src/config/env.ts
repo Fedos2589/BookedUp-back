@@ -97,6 +97,14 @@ const envSchema = z
     },
     { path: ['PADDLE_API_KEY'], message: 'the ten PADDLE_* variables go together' },
   )
+  // One id under two plans would sell one of them and limit the business as the other (PlanCatalog.planOf).
+  .refine(
+    (env) => {
+      const prices = Object.entries(env).flatMap(([key, v]) => (key.startsWith('PADDLE_PRICE_') && v ? [v] : []));
+      return new Set(prices).size === prices.length;
+    },
+    { path: ['PADDLE_PRICE_STARTER_MONTH'], message: 'the PADDLE_PRICE_* price ids must differ' },
+  )
   .refine((env) => env.PADDLE_ENVIRONMENT !== 'production' || env.NODE_ENV === 'production', {
     path: ['PADDLE_ENVIRONMENT'],
     message: 'production only with NODE_ENV=production',

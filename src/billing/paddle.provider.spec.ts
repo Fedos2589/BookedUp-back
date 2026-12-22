@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.js';
 import { PaddleProvider } from './paddle.provider.js';
+import { InvalidWebhookSignatureError } from './payment-provider.js';
 
 const secret = 'pdl_ntfset_secret';
 const provider = new PaddleProvider(
@@ -85,9 +86,89 @@ describe('PaddleProvider.parseWebhook', () => {
     await expect(parse(raw)).resolves.toBeNull();
   });
 
-  it('throws on a bad signature', async () => {
+  it('throws InvalidWebhookSignatureError on a bad signature or a header that is not one', async () => {
     const raw = body('subscription.updated');
 
-    await expect(provider.parseWebhook(`${raw} `, sign(raw))).rejects.toThrow();
+    await expect(provider.parseWebhook(`${raw} `, sign(raw))).rejects.toThrow(InvalidWebhookSignatureError);
+    await expect(provider.parseWebhook(raw, 'nonsense')).rejects.toThrow(InvalidWebhookSignatureError);
+    await expect(provider.parseWebhook(raw, '')).rejects.toThrow(InvalidWebhookSignatureError);
+  });
+
+  // Signed by Paddle, so not a matter of the signature: skipped, or Paddle would repeat it for nothing.
+  it.each([{ items: undefined }, { status: 'something_new' }, { customer_id: undefined }])(
+    'is null for a subscription event it cannot read: %j',
+    async (data) => {
+      await expect(parse(body('subscription.updated', data))).resolves.toBeNull();
+    },
+  );
+});
+
+describe('PaddleProvider requests', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const answer = (data: object) => fetchMock.mockResolvedValue(new Response(JSON.stringify({ data, meta: {} })));
+  const sent = () => {
+    const [url, init] = fetchMock.mock.calls[0]!;
+    return { url, method: init?.method, body: JSON.parse(init?.body as string) as unknown };
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    fetchMock.mockReset();
+  });
+
+  it('creates a transaction that carries the business', async () => {
+    answer({ id: 'txn_1', items: [], payments: [] });
+
+    await expect(provider.createCheckout({ businessId, priceId: 'pri_1' })).resolves.toEqual({
+      transactionId: 'txn_1',
+    });
+    expect(sent()).toEqual({
+      url: 'https://sandbox-api.paddle.com/transactions?', // the SDK's, for its empty query
+      method: 'POST',
+      body: { items: [{ price_id: 'pri_1', quantity: 1 }], custom_data: { businessId } },
+    });
+  });
+
+  it('changes the price of a subscription, prorated at once', async () => {
+    answer({ id: 'sub_1', items: [], billing_cycle: { interval: 'month', frequency: 1 } });
+
+    await provider.changePlan('sub_1', 'pri_2');
+
+    expect(sent()).toEqual({
+      url: 'https://sandbox-api.paddle.com/subscriptions/sub_1',
+      method: 'PATCH',
+      body: { items: [{ price_id: 'pri_2', quantity: 1 }], proration_billing_mode: 'prorated_immediately' },
+    });
+  });
+
+  it('opens a portal session for the subscription', async () => {
+    answer({ id: 'cpls_1', urls: { general: { overview: 'https://portal.example' }, subscriptions: [] } });
+
+    await expect(provider.portalUrl('ctm_1', 'sub_1')).resolves.toBe('https://portal.example');
+    expect(sent()).toEqual({
+      url: 'https://sandbox-api.paddle.com/customers/ctm_1/portal-sessions',
+      method: 'POST',
+      body: { subscription_ids: ['sub_1'] },
+    });
+  });
+
+  // The SDK passes no signal to fetch: without a limit of our own a silent Paddle holds the request for minutes.
+  it.each([
+    ['createCheckout', () => provider.createCheckout({ businessId, priceId: 'pri_1' })],
+    ['changePlan', () => provider.changePlan('sub_1', 'pri_2')],
+    ['portalUrl', () => provider.portalUrl('ctm_1', 'sub_1')],
+  ])('%s gives up after 10 s without an answer', async (_name, call) => {
+    vi.useFakeTimers();
+    fetchMock.mockReturnValue(new Promise(() => {}));
+
+    const refused = expect(call()).rejects.toThrow('Paddle: no answer');
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await refused;
   });
 });

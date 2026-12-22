@@ -113,8 +113,8 @@ describe('validateEnv', () => {
     PADDLE_CLIENT_TOKEN: 'test_token',
     PADDLE_WEBHOOK_SECRET: 'secret',
     ...Object.fromEntries(
-      ['STARTER', 'PRO', 'ADVANCED'].flatMap((plan) =>
-        ['MONTH', 'YEAR'].map((interval) => [`PADDLE_PRICE_${plan}_${interval}`, `pri_${'a'.repeat(26)}`]),
+      ['STARTER', 'PRO', 'ADVANCED'].flatMap((plan, p) =>
+        ['MONTH', 'YEAR'].map((interval, i) => [`PADDLE_PRICE_${plan}_${interval}`, `pri_${`${p}${i}`.repeat(13)}`]),
       ),
     ),
   };
@@ -127,6 +127,12 @@ describe('validateEnv', () => {
       const rest = Object.fromEntries(Object.entries(paddle).filter(([key]) => key !== gone));
       expect(() => validateEnv({ ...valid, ...rest })).toThrow(/PADDLE/);
     }
+  });
+
+  // The second plan would be sold as the first one: paid for Advanced, limited as Starter.
+  it('refuses one price id standing for two plans', () => {
+    const twice = { ...paddle, PADDLE_PRICE_STARTER_MONTH: `pri_${'20'.repeat(13)}` };
+    expect(() => validateEnv({ ...valid, ...twice })).toThrow(/price ids must differ/);
   });
 
   it('refuses a price id that is not a Paddle one', () => {
