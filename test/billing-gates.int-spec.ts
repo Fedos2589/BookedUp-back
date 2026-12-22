@@ -158,3 +158,65 @@ describe('a business without a subscription, on its public page', () => {
     await bookAsClient(app, business.slug, soon()).expect(201);
   });
 });
+
+describe('masters on a plan', () => {
+  const staffLimit = { statusCode: 402, error: 'Payment Required', code: 'staffLimit' };
+
+  // An owner past the trial, with Anna and as many more masters as asked, added while it ran.
+  const onPlan = async (plan: 'STARTER' | 'PRO' | 'ADVANCED', extra = 0) => {
+    const { cookie, business, url, staffId } = await setUp();
+    const add = (name = 'Bella') => http().post(`${url}/staff`).set('Cookie', cookie).send({ name });
+    const change = (id: string, body: object) => http().patch(`${url}/staff/${id}`).set('Cookie', cookie).send(body);
+    for (let i = 0; i < extra; i++) await add().expect(201);
+    await endTrial(prisma, business.id);
+    await subscribe(prisma, business.id, plan, 'ACTIVE');
+    const active = () => prisma.staff.count({ where: { businessId: business.id, archivedAt: null } });
+    return { business, staffId, add, change, active };
+  };
+
+  it('takes no more than the plan has room for, but still renames', async () => {
+    const { staffId, add, change, active } = await onPlan('STARTER');
+
+    expect((await add().expect(402)).body).toMatchObject(staffLimit);
+    await change(staffId, { name: 'Ann', archived: false }).expect(200);
+    expect(await active()).toBe(1);
+  });
+
+  it('refuses to bring an archived master back over the limit', async () => {
+    const { staffId, add, change, active } = await onPlan('STARTER');
+    await change(staffId, { archived: true }).expect(200);
+    await add().expect(201);
+
+    expect((await change(staffId, { archived: false }).expect(402)).body).toMatchObject(staffLimit);
+    expect(await active()).toBe(1);
+  });
+
+  it('keeps everyone after a downgrade and refuses only one more', async () => {
+    const { add, active } = await onPlan('STARTER', 2);
+
+    await add().expect(402);
+    expect(await active()).toBe(3);
+  });
+
+  it('lets only one of two simultaneous adds take the last place', async () => {
+    const { staffId, add, change, active } = await onPlan('STARTER');
+    await change(staffId, { archived: true }).expect(200);
+
+    const statuses = (await Promise.all([add(), add()])).map((res) => res.status);
+
+    expect(statuses.sort((a, b) => a - b)).toEqual([201, 402]);
+    expect(await active()).toBe(1);
+  });
+
+  it('has no limit on Advanced', async () => {
+    const { add } = await onPlan('ADVANCED', 5);
+
+    await add().expect(201);
+  });
+
+  it('has no limit during the trial', async () => {
+    const { cookie, url } = await setUp();
+
+    await http().post(`${url}/staff`).set('Cookie', cookie).send({ name: 'Bella' }).expect(201);
+  });
+});

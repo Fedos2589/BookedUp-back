@@ -34,6 +34,11 @@ const conflict = (message: string) => {
   return new ConflictException(body);
 };
 
+const paymentRequired = (code: PaymentRequiredError['code'], message: string) => {
+  const body: PaymentRequiredError = { statusCode: 402, error: 'Payment Required', code, message };
+  return new HttpException(body, HttpStatus.PAYMENT_REQUIRED);
+};
+
 @Injectable()
 export class BillingService {
   private readonly logger = new Logger(BillingService.name);
@@ -58,13 +63,15 @@ export class BillingService {
   /** 402 unless the business takes new bookings at `now`. In a transaction, pass it: no second connection. */
   async assertCanBook(businessId: string, now: Date, db?: Prisma.TransactionClient): Promise<void> {
     if ((await this.accessOf(businessId, now, db)).canBook) return;
-    const body: PaymentRequiredError = {
-      statusCode: 402,
-      error: 'Payment Required',
-      code: 'subscriptionRequired',
-      message: 'A subscription is needed to take new bookings',
-    };
-    throw new HttpException(body, HttpStatus.PAYMENT_REQUIRED);
+    throw paymentRequired('subscriptionRequired', 'A subscription is needed to take new bookings');
+  }
+
+  /** 402 unless the plan has room for one more active master. The caller keeps others from taking it meanwhile. */
+  async assertStaffRoom(businessId: string, now: Date, db: Prisma.TransactionClient): Promise<void> {
+    const { staffLimit } = await this.accessOf(businessId, now, db);
+    if (staffLimit === null) return;
+    if ((await db.staff.count({ where: { businessId, archivedAt: null } })) < staffLimit) return;
+    throw paymentRequired('staffLimit', 'The plan has no room for one more master');
   }
 
   /** The billing page: the access, what is bought and what is on sale. */
