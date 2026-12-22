@@ -249,7 +249,7 @@ Commit `feat(billing): billing state endpoint and the manageBilling ability`.
 
 **Check:** `npm run test:int -- billing`, typecheck, lint. Commit `feat(billing): start a Paddle checkout`.
 
-### - [ ] B6: plan change and the customer portal
+### - [x] B6: plan change and the customer portal
 
 **Files:** the same three `src/billing/*` files, `test/billing.int-spec.ts`.
 

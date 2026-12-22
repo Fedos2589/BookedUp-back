@@ -224,3 +224,129 @@ describe('GET /public/paddle', () => {
     await http().get('/public/paddle').expect(200).expect({ environment: 'sandbox', clientToken: 'test_client_token' });
   });
 });
+
+describe('PUT /businesses/:businessId/billing/plan', () => {
+  const spyOnChange = () =>
+    vi.spyOn(app.get<PaymentProvider>(PAYMENT_PROVIDER), 'changePlan').mockResolvedValue(undefined);
+  const change = (businessId: string, cookie: string, body: object = { plan: 'PRO', interval: 'MONTH' }) =>
+    http().put(`/businesses/${businessId}/billing/plan`).set('Cookie', cookie).send(body);
+
+  afterEach(() => void vi.restoreAllMocks());
+
+  it('asks Paddle to move the subscription to the chosen price, leaving the row to the webhook', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    const row = await subscribe(business.id, 'STARTER', 'ACTIVE');
+    const changePlan = spyOnChange();
+
+    await change(business.id, cookie).expect(204);
+
+    expect(changePlan.mock.calls).toEqual([[row.paddleSubscriptionId, PADDLE_TEST_ENV.PADDLE_PRICE_PRO_MONTH]]);
+    expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
+      subscription: { plan: 'STARTER' },
+    });
+  });
+
+  it('does not call Paddle for the plan already bought', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    await subscribe(business.id, 'PRO', 'ACTIVE');
+    const changePlan = spyOnChange();
+
+    await change(business.id, cookie).expect(204);
+
+    expect(changePlan).not.toHaveBeenCalled();
+  });
+
+  it('is for the owner only', async () => {
+    const { business } = await signUpOwner(app);
+    const admin = await memberOf(app, business.id, 'ADMIN');
+    await subscribe(business.id, 'STARTER', 'ACTIVE');
+    const changePlan = spyOnChange();
+
+    await change(business.id, admin.cookie).expect(403);
+
+    expect(changePlan).not.toHaveBeenCalled();
+  });
+
+  const resume = 'Resume the subscription or fix the payment in the portal';
+  it.each([
+    ['nothing bought', null, {}, 'No live subscription'],
+    ['a canceled subscription', 'CANCELED', {}, 'No live subscription'],
+    ['a scheduled cancel', 'ACTIVE', { cancelAt: new Date(Date.now() + DAY) }, resume],
+    ['a failed payment', 'PAST_DUE', {}, resume],
+    ["Paddle's trial", 'TRIALING', {}, 'The plan can be changed once the trial ends'],
+  ] as const)('refuses on %s', async (_, status, data, message) => {
+    const { cookie, business } = await signUpOwner(app);
+    if (status) {
+      const row = await subscribe(business.id, 'STARTER', status);
+      await prisma.subscription.update({ where: { id: row.id, businessId: business.id }, data });
+    }
+    const changePlan = spyOnChange();
+
+    const res = await change(business.id, cookie).expect(409);
+
+    expect(res.body).toMatchObject({ code: 'conflict', field: 'plan', message });
+    expect(changePlan).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 when Paddle fails', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    await subscribe(business.id, 'STARTER', 'ACTIVE');
+    spyOnChange().mockRejectedValue(new Error('Paddle is down'));
+
+    await change(business.id, cookie).expect(502);
+  });
+
+  it('refuses a plan that is not on sale', async () => {
+    const { cookie, business } = await signUpOwner(app);
+
+    await change(business.id, cookie, { plan: 'GOLD', interval: 'MONTH' }).expect(400);
+  });
+});
+
+describe('POST /businesses/:businessId/billing/portal', () => {
+  const spyOnPortal = () =>
+    vi.spyOn(app.get<PaymentProvider>(PAYMENT_PROVIDER), 'portalUrl').mockResolvedValue('https://portal.test/x');
+  const portal = (businessId: string, cookie: string) =>
+    http().post(`/businesses/${businessId}/billing/portal`).set('Cookie', cookie);
+
+  afterEach(() => void vi.restoreAllMocks());
+
+  it('opens the portal of the subscription, a canceled one included', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    const row = await subscribe(business.id, 'PRO', 'CANCELED');
+    const portalUrl = spyOnPortal();
+
+    await portal(business.id, cookie).expect(201).expect({ url: 'https://portal.test/x' });
+
+    expect(portalUrl.mock.calls).toEqual([['ctm_test', row.paddleSubscriptionId]]);
+  });
+
+  it('prefers the live subscription to one canceled later', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    const live = await subscribe(business.id, 'PRO', 'ACTIVE');
+    await subscribe(business.id, 'STARTER', 'CANCELED');
+    const portalUrl = spyOnPortal();
+
+    await portal(business.id, cookie).expect(201);
+
+    expect(portalUrl.mock.calls).toEqual([['ctm_test', live.paddleSubscriptionId]]);
+  });
+
+  it('has nothing to open before anything was bought', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    const portalUrl = spyOnPortal();
+
+    const res = await portal(business.id, cookie).expect(409);
+
+    expect(res.body).toMatchObject({ code: 'conflict', field: 'plan', message: 'No subscription' });
+    expect(portalUrl).not.toHaveBeenCalled();
+  });
+
+  it('is for the owner only', async () => {
+    const { business } = await signUpOwner(app);
+    const admin = await memberOf(app, business.id, 'ADMIN');
+    await subscribe(business.id, 'PRO', 'ACTIVE');
+
+    await portal(business.id, admin.cookie).expect(403);
+  });
+});

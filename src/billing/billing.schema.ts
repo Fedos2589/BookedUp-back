@@ -50,6 +50,10 @@ export const checkoutResultSchema = z.object({
 
 export type CheckoutResult = z.infer<typeof checkoutResultSchema>;
 
+export const portalResultSchema = z.object({ url: z.url().describe('Short-lived: open at once') });
+
+export type PortalResult = z.infer<typeof portalResultSchema>;
+
 export const billingConflictSchema = conflictErrorSchema(['plan']);
 
 export type BillingConflict = z.infer<typeof billingConflictSchema>;

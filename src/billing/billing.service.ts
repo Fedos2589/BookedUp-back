@@ -11,12 +11,24 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { type Access, billingAccess } from './access.js';
-import type { Billing, BillingConflict, CheckoutInput, CheckoutResult, PaddleConfig } from './billing.schema.js';
+import type {
+  Billing,
+  BillingConflict,
+  CheckoutInput,
+  CheckoutResult,
+  PaddleConfig,
+  PortalResult,
+} from './billing.schema.js';
 import { PAYMENT_PROVIDER, type PaymentProvider } from './payment-provider.js';
 import { PlanCatalog } from './plans.js';
 
 // Without Paddle there is nothing to pay with, so nobody is held back.
 const BILLING_OFF: Access = { state: 'exempt', canBook: true, staffLimit: null };
+
+const conflict = (message: string) => {
+  const body: BillingConflict = { statusCode: 409, error: 'Conflict', code: 'conflict', message, field: 'plan' };
+  return new ConflictException(body);
+};
 
 @Injectable()
 export class BillingService {
@@ -67,17 +79,35 @@ export class BillingService {
   /** A new subscription; one that is already live is changed, not bought again. */
   async checkout(businessId: string, { plan, interval }: CheckoutInput): Promise<CheckoutResult> {
     if (!this.plans.isOn()) throw new ServiceUnavailableException('Billing is off');
-    if (await this.liveSubscription(businessId)) {
-      const body: BillingConflict = {
-        statusCode: 409,
-        error: 'Conflict',
-        code: 'conflict',
-        message: 'Already subscribed',
-        field: 'plan',
-      };
-      throw new ConflictException(body);
-    }
+    if (await this.liveSubscription(businessId)) throw conflict('Already subscribed');
     return this.fromPaddle(this.payments.createCheckout({ businessId, priceId: this.plans.priceId(plan, interval) }));
+  }
+
+  /** Moves the live subscription to another price. The row changes only when the webhook brings the news. */
+  async changePlan(businessId: string, { plan, interval }: CheckoutInput): Promise<void> {
+    if (!this.plans.isOn()) throw new ServiceUnavailableException('Billing is off');
+    const subscription = await this.liveSubscription(businessId);
+    if (!subscription) throw conflict('No live subscription');
+    // Paddle refuses item changes in these states, and takes only `do_not_bill` during its own trial.
+    if (subscription.cancelAt || subscription.status === 'PAST_DUE') {
+      throw conflict('Resume the subscription or fix the payment in the portal');
+    }
+    if (subscription.status === 'TRIALING') throw conflict('The plan can be changed once the trial ends');
+    if (subscription.plan === plan && subscription.interval === interval) return;
+    await this.fromPaddle(
+      this.payments.changePlan(subscription.paddleSubscriptionId, this.plans.priceId(plan, interval)),
+    );
+  }
+
+  /** Paddle's page for the card, the invoices and the cancel; a lapsed subscription still has invoices. */
+  async portal(businessId: string): Promise<PortalResult> {
+    if (!this.plans.isOn()) throw new ServiceUnavailableException('Billing is off');
+    const subscription =
+      (await this.liveSubscription(businessId)) ??
+      (await this.prisma.subscription.findFirst({ where: { businessId }, orderBy: { createdAt: 'desc' } }));
+    if (!subscription) throw conflict('No subscription');
+    const { paddleCustomerId, paddleSubscriptionId } = subscription;
+    return { url: await this.fromPaddle(this.payments.portalUrl(paddleCustomerId, paddleSubscriptionId)) };
   }
 
   /** null when billing is off. */
