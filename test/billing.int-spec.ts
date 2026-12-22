@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
-import { PAYMENT_PROVIDER, type PaymentProvider } from '../src/billing/payment-provider.js';
+import { PAYMENT_PROVIDER, PaymentDeclinedError, type PaymentProvider } from '../src/billing/payment-provider.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   DAY,
@@ -237,14 +237,19 @@ describe('PUT /businesses/:businessId/billing/plan', () => {
     });
   });
 
-  it('does not call Paddle for the plan already bought', async () => {
+  // The row changes with the webhook: until then it cannot say what Paddle has.
+  it('passes a change back to the old plan on before the webhook of the first one', async () => {
     const { cookie, business } = await signUpOwner(app);
-    await subscribe(prisma, business.id, 'PRO', 'ACTIVE');
+    const row = await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
     const changePlan = spyOnChange();
 
     await change(business.id, cookie).expect(204);
+    await change(business.id, cookie, { plan: 'STARTER', interval: 'MONTH' }).expect(204);
 
-    expect(changePlan).not.toHaveBeenCalled();
+    expect(changePlan.mock.calls).toEqual([
+      [row.paddleSubscriptionId, PADDLE_TEST_ENV.PADDLE_PRICE_PRO_MONTH],
+      [row.paddleSubscriptionId, PADDLE_TEST_ENV.PADDLE_PRICE_STARTER_MONTH],
+    ]);
   });
 
   it('is for the owner only', async () => {
@@ -285,6 +290,16 @@ describe('PUT /businesses/:businessId/billing/plan', () => {
     spyOnChange().mockRejectedValue(new Error('Paddle is down'));
 
     await change(business.id, cookie).expect(502);
+  });
+
+  it('sends the owner to the portal when the card is declined', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
+    spyOnChange().mockRejectedValue(new PaymentDeclinedError());
+
+    const res = await change(business.id, cookie).expect(409);
+
+    expect(res.body).toMatchObject({ code: 'conflict', field: 'plan', message: 'Fix the payment in the portal' });
   });
 
   it('refuses a plan that is not on sale', async () => {

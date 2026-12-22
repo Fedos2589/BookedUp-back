@@ -1,11 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Environment, Paddle } from '@paddle/paddle-node-sdk';
+import { ApiError, Environment, Paddle } from '@paddle/paddle-node-sdk';
 import { z } from 'zod';
 
 import type { Env } from '../config/env.js';
 import { SubscriptionStatus } from '../generated/prisma/enums.js';
-import { InvalidWebhookSignatureError, type PaymentProvider, type SubscriptionEvent } from './payment-provider.js';
+import {
+  InvalidWebhookSignatureError,
+  PaymentDeclinedError,
+  type PaymentProvider,
+  type SubscriptionEvent,
+} from './payment-provider.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -64,12 +69,22 @@ export class PaddleProvider implements PaymentProvider {
   }
 
   async changePlan(subscriptionId: string, priceId: string): Promise<void> {
-    await this.answered(
-      this.client.subscriptions.update(subscriptionId, {
-        items: [{ priceId, quantity: 1 }],
-        prorationBillingMode: 'prorated_immediately',
-      }),
-    );
+    // Asked of Paddle, not of our row: that one is behind until the webhook of the last change arrives.
+    const current = await this.answered(this.client.subscriptions.get(subscriptionId));
+    if (current.items[0]?.price?.id === priceId) return;
+    try {
+      await this.answered(
+        this.client.subscriptions.update(subscriptionId, {
+          items: [{ priceId, quantity: 1 }],
+          prorationBillingMode: 'prorated_immediately',
+        }),
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'subscription_payment_declined') {
+        throw new PaymentDeclinedError({ cause: error });
+      }
+      throw error;
+    }
   }
 
   async portalUrl(customerId: string, subscriptionId: string): Promise<string> {

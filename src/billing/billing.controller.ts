@@ -73,7 +73,7 @@ export class BillingController {
   @ApiForbiddenResponse({ description: 'Not the owner of this business, or no such business' })
   @ApiConflictResponse({
     description:
-      'No live subscription, a scheduled cancel or a failed payment (fix it in the portal), or the trial still runs',
+      'No live subscription, a scheduled cancel, a failed or declined payment (fix it in the portal), or the trial still runs',
     schema: openApi(billingConflictSchema),
   })
   @ApiBadGatewayResponse({ description: 'The payment service failed; try again later' })

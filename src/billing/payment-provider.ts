@@ -3,7 +3,10 @@ import type { SubscriptionStatus } from '../generated/prisma/enums.js';
 /** Who takes the money (as `Channel` in notifications): the only implementation is Paddle. */
 export interface PaymentProvider {
   createCheckout(input: { businessId: string; priceId: string }): Promise<{ transactionId: string }>;
-  /** Charges or credits the difference at once (prorated_immediately). */
+  /**
+   * Charges or credits the difference at once (prorated_immediately); nothing for a subscription the provider already
+   * has on that price. Throws `PaymentDeclinedError` when the charge is declined.
+   */
   changePlan(subscriptionId: string, priceId: string): Promise<void>;
   portalUrl(customerId: string, subscriptionId: string): Promise<string>;
   /**
@@ -28,6 +31,12 @@ export interface SubscriptionEvent {
 export class InvalidWebhookSignatureError extends Error {
   constructor() {
     super('Webhook signature verification failed');
+  }
+}
+
+export class PaymentDeclinedError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('The payment was declined', options);
   }
 }
 

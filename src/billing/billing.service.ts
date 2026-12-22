@@ -23,7 +23,7 @@ import type {
   PaddleConfig,
   PortalResult,
 } from './billing.schema.js';
-import { PAYMENT_PROVIDER, type PaymentProvider } from './payment-provider.js';
+import { PAYMENT_PROVIDER, PaymentDeclinedError, type PaymentProvider } from './payment-provider.js';
 import { PlanCatalog } from './plans.js';
 
 // Without Paddle there is nothing to pay with, so nobody is held back.
@@ -109,7 +109,7 @@ export class BillingService {
       throw conflict('Resume the subscription or fix the payment in the portal');
     }
     if (subscription.status === 'TRIALING') throw conflict('The plan can be changed once the trial ends');
-    if (subscription.plan === plan && subscription.interval === interval) return;
+    // The row may be behind Paddle, so it cannot say there is nothing to change: the provider asks.
     await this.fromPaddle(
       this.payments.changePlan(subscription.paddleSubscriptionId, this.plans.priceId(plan, interval)),
     );
@@ -139,6 +139,8 @@ export class BillingService {
       return await request;
     } catch (error) {
       this.logger.warn({ err: error }, 'Paddle request failed');
+      // A card to fix is the owner's to act on, not a «try later».
+      if (error instanceof PaymentDeclinedError) throw conflict('Fix the payment in the portal');
       throw new BadGatewayException('Payment service unavailable');
     }
   }

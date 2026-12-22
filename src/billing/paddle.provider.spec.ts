@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.js';
 import { PaddleProvider } from './paddle.provider.js';
-import { InvalidWebhookSignatureError } from './payment-provider.js';
+import { InvalidWebhookSignatureError, PaymentDeclinedError } from './payment-provider.js';
 
 const secret = 'pdl_ntfset_secret';
 const provider = new PaddleProvider(
@@ -106,9 +106,10 @@ describe('PaddleProvider.parseWebhook', () => {
 describe('PaddleProvider requests', () => {
   const fetchMock = vi.fn<typeof fetch>();
   const answer = (data: object) => fetchMock.mockResolvedValue(new Response(JSON.stringify({ data, meta: {} })));
-  const sent = () => {
-    const [url, init] = fetchMock.mock.calls[0]!;
-    return { url, method: init?.method, body: JSON.parse(init?.body as string) as unknown };
+  const sent = (call = 0) => {
+    const [url, init] = fetchMock.mock.calls[call]!;
+    const body = init?.body ? (JSON.parse(init.body as string) as unknown) : undefined;
+    return { url, method: init?.method, body };
   };
 
   beforeEach(() => {
@@ -134,16 +135,66 @@ describe('PaddleProvider requests', () => {
     });
   });
 
+  const subscriptionOn = (priceId: string) =>
+    new Response(
+      JSON.stringify({
+        data: {
+          id: 'sub_1',
+          items: [
+            {
+              quantity: 1,
+              product: { id: 'pro_1' },
+              price: {
+                id: priceId,
+                unit_price: { amount: '1000', currency_code: 'USD' },
+                quantity: { minimum: 1, maximum: 1 },
+              },
+            },
+          ],
+          billing_cycle: { interval: 'month', frequency: 1 },
+        },
+        meta: {},
+      }),
+    );
+
   it('changes the price of a subscription, prorated at once', async () => {
-    answer({ id: 'sub_1', items: [], billing_cycle: { interval: 'month', frequency: 1 } });
+    fetchMock.mockResolvedValueOnce(subscriptionOn('pri_1')).mockResolvedValueOnce(subscriptionOn('pri_2'));
 
     await provider.changePlan('sub_1', 'pri_2');
 
-    expect(sent()).toEqual({
+    expect(sent(0)).toEqual({ url: 'https://sandbox-api.paddle.com/subscriptions/sub_1?' }); // a read: no method
+    expect(sent(1)).toEqual({
       url: 'https://sandbox-api.paddle.com/subscriptions/sub_1',
       method: 'PATCH',
       body: { items: [{ price_id: 'pri_2', quantity: 1 }], proration_billing_mode: 'prorated_immediately' },
     });
+  });
+
+  it('leaves a subscription that Paddle already has on that price', async () => {
+    fetchMock.mockResolvedValueOnce(subscriptionOn('pri_2'));
+
+    await provider.changePlan('sub_1', 'pri_2');
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  const refusal = (code: string) =>
+    new Response(
+      JSON.stringify({
+        error: { type: 'request_error', code, detail: 'Refused', documentation_url: 'https://developer.paddle.com' },
+        meta: {},
+      }),
+      { status: 400 },
+    );
+
+  it('tells a declined payment from another refusal of the change', async () => {
+    fetchMock
+      .mockResolvedValueOnce(subscriptionOn('pri_1'))
+      .mockResolvedValueOnce(refusal('subscription_payment_declined'));
+    await expect(provider.changePlan('sub_1', 'pri_2')).rejects.toThrow(PaymentDeclinedError);
+
+    fetchMock.mockResolvedValueOnce(subscriptionOn('pri_1')).mockResolvedValueOnce(refusal('bad_request'));
+    await expect(provider.changePlan('sub_1', 'pri_2')).rejects.not.toBeInstanceOf(PaymentDeclinedError);
   });
 
   it('opens a portal session for the subscription', async () => {
