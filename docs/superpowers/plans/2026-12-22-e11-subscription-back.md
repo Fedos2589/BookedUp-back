@@ -249,7 +249,7 @@ Commit `feat(billing): billing state endpoint and the manageBilling ability`.
 
 **Check:** `npm run test:int -- billing`, typecheck, lint. Commit `feat(billing): start a Paddle checkout`.
 
-### - [ ] B6: plan change and the customer portal
+### - [x] B6: plan change and the customer portal
 
 **Files:** the same three `src/billing/*` files, `test/billing.int-spec.ts`.
 
@@ -257,15 +257,17 @@ Commit `feat(billing): billing state endpoint and the manageBilling ability`.
   cancel) or `PAST_DUE` → 409 «Resume the subscription or fix the payment in the portal» (Paddle refuses item changes
   then; check in the sandbox in B8); `TRIALING` → 409 «The plan can be changed once the trial ends» (Paddle takes
   only `do_not_bill` during its trial); same plan and interval →
-  204 without calling the provider. The row is **not** written here — the webhook brings the change.
+  204: the provider asks Paddle for the current price and changes nothing if it is that one (our row is behind until
+  the webhook). The row is **not** written here — the webhook brings the change.
 - `POST …/billing/portal` → `201 { url }`; no subscription at all (any status) → 409.
-- A failing Paddle call → 502 through `BillingService.fromPaddle` (as checkout), `@ApiBadGatewayResponse` on both.
+- A failing Paddle call → 502 through `BillingService.fromPaddle` (as checkout), `@ApiBadGatewayResponse` on both;
+  a declined charge on a plan change (`subscription_payment_declined`) → 409 «Fix the payment in the portal».
 - Both `manageBilling`. Int tests with the fake: the provider got the subscription id and the new `priceId`;
   admin → 403; 409 cases (incl. scheduled cancel and `TRIALING`).
 
 **Check:** `npm run test:int -- billing`, typecheck, lint. Commit `feat(billing): change plan and open the Paddle portal`.
 
-### - [ ] B7a: the cabinet booking gate
+### - [x] B7a: the cabinet booking gate
 
 **Files:** `src/common/api-errors.ts`, `src/appointments/appointments.service.ts` (`book`),
 `src/appointments/appointments.controller.ts` (402 in Swagger on `create`, `walkIn`), `appointments.module.ts`
@@ -283,7 +285,7 @@ Commit `feat(billing): billing state endpoint and the manageBilling ability`.
 **Check:** `npm run test:int -- billing-gates appointments`, typecheck, lint.
 Commit `feat(billing): no new cabinet bookings without a subscription`.
 
-### - [ ] B7b: the public page
+### - [x] B7b: the public page
 
 **Files:** `src/public-booking/public-booking.service.ts` (`business`, `book`), `public-booking.schema.ts`,
 `public-booking.controller.ts` (402 on `book`), `public-booking.module.ts`, `test/billing-gates.int-spec.ts`.
@@ -320,6 +322,8 @@ No app code. Each Paddle write below is shown to the user before it is run.
   (B6 refuses it with 409 up front), and on a `TRIALING` subscription.
 - Check what Paddle does after failed charges (cancels or pauses the subscription) and whether a paused one can be
   resumed in the portal; choose cancel, and write it in `docs/billing.md` (Q5: checkout is allowed while `PAUSED`).
+- Check what Paddle answers to a plan change with a declined card (expected: `subscription_payment_declined`, the
+  subscription unchanged); the back answers 409 to that code only.
 - Remove `trial_period` from the six sandbox prices (`prices.update`, `trial_period: null`).
 - Read and report `settings.checkoutPaymentMethods`, `settings.tax`, `settings.balanceCurrency`; change nothing.
 - Create a sandbox client token (`clientTokens.create`) → the user puts it in `.env` as `PADDLE_CLIENT_TOKEN`.
@@ -329,7 +333,8 @@ No app code. Each Paddle write below is shown to the user before it is run.
 - Notification destination for `subscription.*` to a tunnel URL `https://<tunnel>/api/paddle/webhook`
   (`notificationSettings.create`); its secret → `PADDLE_WEBHOOK_SECRET`.
 - `docs/billing.md`: the env block; local testing (tunnel, the webhook simulator, test card `4242 4242 4242 4242`);
-  the access rule and the 402s; the double-subscription race (review focus 2); the known gap that the public client token lets anyone open a
+  the access rule and the 402s; the double-subscription race (review focus 2; with different emails the two are two
+  Paddle customers, the portal opens only one, and the other is cancelled through support); the known gap that the public client token lets anyone open a
   checkout with any `customData.businessId` (planning decisions); **go-live checklist** — live
   catalog with the same prices, live client token and notification to `https://bookedup.live/api/paddle/webhook`,
   live price IDs in the server's env (the `PADDLE_*` block of `deploy/api.env.example`: without it billing is

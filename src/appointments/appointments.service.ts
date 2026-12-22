@@ -3,6 +3,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import type { AppointmentStatus } from '../generated/prisma/enums.js';
 
 import type { AuthUser } from '../auth/auth-types.js';
+import { BillingService } from '../billing/billing.service.js';
 import { BusinessPolicy } from '../business/business.policy.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -76,6 +77,7 @@ export class AppointmentsService {
     private readonly policy: BusinessPolicy,
     private readonly clients: ClientsService,
     private readonly idempotency: IdempotencyService,
+    private readonly billing: BillingService,
   ) {}
 
   // Books exactly one free slot of the master, ahead of its start.
@@ -193,6 +195,8 @@ export class AppointmentsService {
     const notBefore = mode === 'walkIn' ? new Date(startOfDay(timeZone, date)) : now;
     try {
       const booking = async (tx: Prisma.TransactionClient) => {
+        // Inside, after the key: a repeat is answered even once the subscription has lapsed.
+        await this.billing.assertCanBook(businessId, now, tx);
         // Inside, after the key: a repeat after midnight is answered, not judged by the new day.
         if (mode === 'walkIn' && date !== todayIn(timeZone, now)) throw notFree();
         await tx.$queryRaw`SELECT 1 FROM staff WHERE id = ${staffId}::uuid AND business_id = ${businessId}::uuid FOR UPDATE`;

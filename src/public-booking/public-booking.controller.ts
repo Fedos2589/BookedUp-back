@@ -21,6 +21,7 @@ import {
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
+  ApiPaymentRequiredResponse,
   ApiOkResponse,
   ApiTags,
   ApiUnauthorizedResponse,
@@ -48,7 +49,7 @@ import { clientSignInSchema } from '../client-session/client-session.schema.js';
 import type { ClientSession } from '../client-session/client-sessions.service.js';
 import { slugSchema } from '../business/business.schema.js';
 import { ApiIdempotencyKey, idempotencyKeyOf, retryAfterIfInProgress } from '../idempotency/idempotency-key.schema.js';
-import { openApi, validationErrorSchema } from '../common/api-errors.js';
+import { openApi, paymentRequiredErrorSchema, validationErrorSchema } from '../common/api-errors.js';
 import { type PublicSlotsQuery, publicSlotsQuery, type SlotDto, slotSchema } from '../schedule/schedule.schema.js';
 import {
   type PublicBookingInput,
@@ -142,6 +143,10 @@ export class PublicBookingController {
     schema: openApi(clientSignInSchema),
   })
   @ApiNotFoundResponse({ description: 'No business with this slug' })
+  @ApiPaymentRequiredResponse({
+    description: 'The business takes no new bookings now (code subscriptionRequired)',
+    schema: openApi(paymentRequiredErrorSchema),
+  })
   @ApiConflictResponse({
     description:
       'The time is not a free slot of the master (notFree), the meeting has no seat left (full), this phone already has 15 bookings to come (tooManyBookings), the time is more than 31 days ahead (tooFar), or the first request with this Idempotency-Key is still running (inProgress, see Retry-After)',
