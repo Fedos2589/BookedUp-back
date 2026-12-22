@@ -3,8 +3,12 @@
 **Goal (epic E11):** an owner picks a plan and pays BookedUp by card after the trial. An expired
 subscription stops _new_ bookings but never hides the ones already made.
 
-**Tasks are not split yet.** The next session splits back and front into small tasks once the payment
-provider is confirmed (see «Open questions for Paddle»).
+**Split 2026-12-22** (Paddle chosen, sandbox catalog created): back
+[2026-12-22-e11-subscription-back.md](2026-12-22-e11-subscription-back.md) (B1–B8), front
+`~/work/BookedUp-front/docs/plans/2026-12-22-e11-subscription-front.md` (F1–F5). Decisions of 2026-12-22 (trial
+without a card, limit = masters 1/5/∞, no new bookings without a subscription, existing businesses free) are in
+the back plan. Paddle onboarding of a Georgian IE (question 1 below) is still unconfirmed — it blocks go-live,
+not development in sandbox.
 
 ## Decisions (2026-11-25, the user's, don't re-ask)
 
