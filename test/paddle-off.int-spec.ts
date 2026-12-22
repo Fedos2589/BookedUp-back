@@ -54,6 +54,11 @@ describe('with Paddle off', () => {
     const { cookie, business } = await signUpOwner(app);
     const url = `/businesses/${business.id}`;
     const staff = await http().post(`${url}/staff`).set('Cookie', cookie).send({ name: 'Anna' }).expect(201);
+    await http()
+      .put(`${url}/staff/${staff.body.id as string}/weekly-windows`)
+      .set('Cookie', cookie)
+      .send({ windows: [{ weekday: 1, startMinute: 600, durationMinutes: 60, slotMinutes: 60, title: null }] })
+      .expect(200);
     await endTrial(app.get(PrismaService), business.id);
 
     await http()
