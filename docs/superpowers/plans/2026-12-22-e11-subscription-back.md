@@ -179,7 +179,7 @@ Commit `feat(billing): Paddle env and plan catalog`.
 **Check:** `npm run typecheck && npm run lint`, the app starts with and without the env block.
 Commit `feat(billing): Paddle payment provider and billing module`.
 
-### - [ ] B3: the webhook
+### - [x] B3: the webhook
 
 **Files:** `src/main.ts`, `test/test-app.ts` (`{ rawBody: true }` in both `create…`), new
 `src/billing/paddle-webhook.controller.ts`, `src/billing/subscription-sync.service.ts`,
