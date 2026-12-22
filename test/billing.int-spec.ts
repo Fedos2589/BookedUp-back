@@ -1,0 +1,121 @@
+import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+
+import type { Plan, SubscriptionStatus } from '../src/generated/prisma/enums.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { memberOf, PADDLE_TEST_ENV, setPaddleEnv, signUpOwner, unsetPaddleEnv } from './helpers.js';
+import { createTestApp } from './test-app.js';
+
+let app: INestApplication<App>;
+let prisma: PrismaService;
+
+beforeAll(async () => {
+  setPaddleEnv();
+  app = await createTestApp();
+  prisma = app.get(PrismaService);
+});
+
+afterAll(async () => {
+  await app.close();
+  unsetPaddleEnv();
+});
+
+const http = () => request(app.getHttpServer());
+const billingOf = (businessId: string, cookie: string) =>
+  http().get(`/businesses/${businessId}/billing`).set('Cookie', cookie);
+
+const DAY = 86_400_000;
+const endTrial = (businessId: string) =>
+  prisma.business.update({ where: { id: businessId }, data: { trialEndsAt: new Date(Date.now() - DAY) } });
+const subscribe = (businessId: string, plan: Plan, status: SubscriptionStatus) =>
+  prisma.subscription.create({
+    data: {
+      businessId,
+      paddleSubscriptionId: `sub_${randomUUID()}`,
+      paddleCustomerId: 'ctm_test',
+      plan,
+      interval: 'MONTH',
+      status,
+      eventAt: new Date(),
+    },
+  });
+
+describe('GET /businesses/:businessId/billing', () => {
+  it('gives a new business a 14-day trial with everything on sale', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    const staff = (name: string) =>
+      http().post(`/businesses/${business.id}/staff`).set('Cookie', cookie).send({ name }).expect(201);
+    await staff('Hana');
+    const archived = await staff('Ira');
+    await prisma.staff.update({ where: { id: archived.body.id as string }, data: { archivedAt: new Date() } });
+
+    const res = await billingOf(business.id, cookie).expect(200);
+
+    const { createdAt } = await prisma.business.findUniqueOrThrow({ where: { id: business.id } });
+    expect(Date.parse(res.body.trialEndsAt as string) - createdAt.getTime()).toBeGreaterThan(14 * DAY - 60_000);
+    expect(Date.parse(res.body.trialEndsAt as string) - createdAt.getTime()).toBeLessThan(14 * DAY + 60_000);
+    expect(res.body).toMatchObject({
+      state: 'trial',
+      staffLimit: null,
+      staffCount: 1,
+      subscription: null,
+      paddle: { environment: 'sandbox', clientToken: 'test_client_token' },
+    });
+    expect(res.body.plans).toHaveLength(6);
+    expect(res.body.plans).toContainEqual({
+      plan: 'PRO',
+      interval: 'MONTH',
+      priceId: PADDLE_TEST_ENV.PADDLE_PRICE_PRO_MONTH,
+      staffLimit: 5,
+    });
+  });
+
+  it('is exempt for a business marked so', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    await prisma.business.update({ where: { id: business.id }, data: { billingExempt: true } });
+    await endTrial(business.id);
+
+    expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({ state: 'exempt' });
+  });
+
+  it('is expired once the trial is over and nothing was bought, a canceled subscription included', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    await endTrial(business.id);
+    expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({ state: 'expired' });
+
+    await subscribe(business.id, 'PRO', 'CANCELED');
+
+    expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
+      state: 'expired',
+      subscription: null,
+    });
+  });
+
+  it("is active on a live subscription, with the plan's limit", async () => {
+    const { cookie, business } = await signUpOwner(app);
+    await subscribe(business.id, 'PRO', 'ACTIVE');
+
+    expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
+      state: 'active',
+      staffLimit: 5,
+      subscription: { plan: 'PRO', interval: 'MONTH', status: 'ACTIVE', currentPeriodEndsAt: null, cancelAt: null },
+    });
+  });
+
+  it('is readable by a master and closed to a stranger', async () => {
+    const { business } = await signUpOwner(app);
+    const master = await memberOf(app, business.id, 'MASTER');
+    const stranger = await signUpOwner(app);
+
+    await billingOf(business.id, master.cookie).expect(200);
+    await billingOf(business.id, stranger.cookie).expect(403);
+  });
+});
+
+describe('GET /public/paddle', () => {
+  it('hands anyone what Paddle.js needs', async () => {
+    await http().get('/public/paddle').expect(200).expect({ environment: 'sandbox', clientToken: 'test_client_token' });
+  });
+});
