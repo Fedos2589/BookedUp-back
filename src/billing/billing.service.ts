@@ -1,6 +1,8 @@
 import {
   BadGatewayException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -8,7 +10,9 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import type { PaymentRequiredError } from '../common/api-errors.js';
 import type { Env } from '../config/env.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { type Access, billingAccess } from './access.js';
 import type {
@@ -42,13 +46,25 @@ export class BillingService {
   ) {}
 
   /** What the business may do at `now`. */
-  async accessOf(businessId: string, now: Date): Promise<Access> {
+  async accessOf(businessId: string, now: Date, db: Prisma.TransactionClient = this.prisma): Promise<Access> {
     if (!this.plans.isOn()) return BILLING_OFF;
     const [business, subscription] = await Promise.all([
-      this.businessOf(businessId),
-      this.liveSubscription(businessId),
+      this.businessOf(businessId, db),
+      this.liveSubscription(businessId, db),
     ]);
     return billingAccess(business, subscription, now);
+  }
+
+  /** 402 unless the business takes new bookings at `now`. In a transaction, pass it: no second connection. */
+  async assertCanBook(businessId: string, now: Date, db?: Prisma.TransactionClient): Promise<void> {
+    if ((await this.accessOf(businessId, now, db)).canBook) return;
+    const body: PaymentRequiredError = {
+      statusCode: 402,
+      error: 'Payment Required',
+      code: 'subscriptionRequired',
+      message: 'A subscription is needed to take new bookings',
+    };
+    throw new HttpException(body, HttpStatus.PAYMENT_REQUIRED);
   }
 
   /** The billing page: the access, what is bought and what is on sale. */
@@ -127,8 +143,8 @@ export class BillingService {
     }
   }
 
-  private businessOf(businessId: string) {
-    return this.prisma.business.findUniqueOrThrow({
+  private businessOf(businessId: string, db: Prisma.TransactionClient = this.prisma) {
+    return db.business.findUniqueOrThrow({
       where: { id: businessId },
       select: { billingExempt: true, trialEndsAt: true },
     });
@@ -138,8 +154,8 @@ export class BillingService {
    * PAUSED and CANCELED rows count as none. Of several (two checkouts raced) one that goes on beats a cancelling
    * one, then the latest bought: the order must not move with every event Paddle sends.
    */
-  private liveSubscription(businessId: string) {
-    return this.prisma.subscription.findFirst({
+  private liveSubscription(businessId: string, db: Prisma.TransactionClient = this.prisma) {
+    return db.subscription.findFirst({
       where: { businessId, status: { in: ['ACTIVE', 'TRIALING', 'PAST_DUE'] } },
       orderBy: [{ cancelAt: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
     });

@@ -4,7 +4,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
 import type { PrismaClient } from '../src/generated/prisma/client.js';
-import type { MemberRole } from '../src/generated/prisma/enums.js';
+import type { MemberRole, Plan, SubscriptionStatus } from '../src/generated/prisma/enums.js';
 import { ClientCookies } from '../src/client-session/client-cookies.js';
 import { ClientSessionsService } from '../src/client-session/client-sessions.service.js';
 import { hashRandomToken, newRandomToken } from '../src/common/random-token.js';
@@ -199,3 +199,22 @@ export const setPaddleEnv = () => void Object.assign(process.env, PADDLE_TEST_EN
 export const unsetPaddleEnv = () => {
   for (const key of Object.keys(PADDLE_TEST_ENV)) delete process.env[key];
 };
+
+export const DAY = 86_400_000;
+
+export const endTrial = (prisma: PrismaClient, businessId: string) =>
+  prisma.business.update({ where: { id: businessId }, data: { trialEndsAt: new Date(Date.now() - DAY) } });
+
+// A subscription as the webhook would have written it.
+export const subscribe = (prisma: PrismaClient, businessId: string, plan: Plan, status: SubscriptionStatus) =>
+  prisma.subscription.create({
+    data: {
+      businessId,
+      paddleSubscriptionId: `sub_${randomUUID()}`,
+      paddleCustomerId: 'ctm_test',
+      plan,
+      interval: 'MONTH',
+      status,
+      eventAt: new Date(),
+    },
+  });

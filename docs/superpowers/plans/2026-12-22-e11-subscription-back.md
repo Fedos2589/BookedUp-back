@@ -265,7 +265,7 @@ Commit `feat(billing): billing state endpoint and the manageBilling ability`.
 
 **Check:** `npm run test:int -- billing`, typecheck, lint. Commit `feat(billing): change plan and open the Paddle portal`.
 
-### - [ ] B7a: the cabinet booking gate
+### - [x] B7a: the cabinet booking gate
 
 **Files:** `src/common/api-errors.ts`, `src/appointments/appointments.service.ts` (`book`),
 `src/appointments/appointments.controller.ts` (402 in Swagger on `create`, `walkIn`), `appointments.module.ts`

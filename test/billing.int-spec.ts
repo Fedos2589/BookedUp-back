@@ -1,12 +1,19 @@
 import type { INestApplication } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
-import type { Plan, SubscriptionStatus } from '../src/generated/prisma/enums.js';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../src/billing/payment-provider.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { memberOf, PADDLE_TEST_ENV, setPaddleEnv, signUpOwner, unsetPaddleEnv } from './helpers.js';
+import {
+  DAY,
+  endTrial,
+  memberOf,
+  PADDLE_TEST_ENV,
+  setPaddleEnv,
+  signUpOwner,
+  subscribe,
+  unsetPaddleEnv,
+} from './helpers.js';
 import { createTestApp } from './test-app.js';
 
 let app: INestApplication<App>;
@@ -26,22 +33,6 @@ afterAll(async () => {
 const http = () => request(app.getHttpServer());
 const billingOf = (businessId: string, cookie: string) =>
   http().get(`/businesses/${businessId}/billing`).set('Cookie', cookie);
-
-const DAY = 86_400_000;
-const endTrial = (businessId: string) =>
-  prisma.business.update({ where: { id: businessId }, data: { trialEndsAt: new Date(Date.now() - DAY) } });
-const subscribe = (businessId: string, plan: Plan, status: SubscriptionStatus) =>
-  prisma.subscription.create({
-    data: {
-      businessId,
-      paddleSubscriptionId: `sub_${randomUUID()}`,
-      paddleCustomerId: 'ctm_test',
-      plan,
-      interval: 'MONTH',
-      status,
-      eventAt: new Date(),
-    },
-  });
 
 describe('GET /businesses/:businessId/billing', () => {
   it('gives a new business a 14-day trial with everything on sale', async () => {
@@ -76,17 +67,17 @@ describe('GET /businesses/:businessId/billing', () => {
   it('is exempt for a business marked so', async () => {
     const { cookie, business } = await signUpOwner(app);
     await prisma.business.update({ where: { id: business.id }, data: { billingExempt: true } });
-    await endTrial(business.id);
+    await endTrial(prisma, business.id);
 
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({ state: 'exempt' });
   });
 
   it('is expired once the trial is over and nothing was bought, a canceled subscription included', async () => {
     const { cookie, business } = await signUpOwner(app);
-    await endTrial(business.id);
+    await endTrial(prisma, business.id);
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({ state: 'expired' });
 
-    await subscribe(business.id, 'PRO', 'CANCELED');
+    await subscribe(prisma, business.id, 'PRO', 'CANCELED');
 
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
       state: 'expired',
@@ -96,7 +87,7 @@ describe('GET /businesses/:businessId/billing', () => {
 
   it("is active on a live subscription, with the plan's limit", async () => {
     const { cookie, business } = await signUpOwner(app);
-    await subscribe(business.id, 'PRO', 'ACTIVE');
+    await subscribe(prisma, business.id, 'PRO', 'ACTIVE');
 
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
       state: 'active',
@@ -107,8 +98,8 @@ describe('GET /businesses/:businessId/billing', () => {
 
   it('shows the subscription that goes on, not the cancelling one Paddle wrote about last', async () => {
     const { cookie, business } = await signUpOwner(app);
-    const extra = await subscribe(business.id, 'STARTER', 'ACTIVE');
-    await subscribe(business.id, 'ADVANCED', 'ACTIVE');
+    const extra = await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
+    await subscribe(prisma, business.id, 'ADVANCED', 'ACTIVE');
     await prisma.subscription.update({
       where: { id: extra.id, businessId: business.id },
       data: { cancelAt: new Date(Date.now() + DAY), eventAt: new Date(Date.now() + 1000) },
@@ -125,8 +116,8 @@ describe('GET /businesses/:businessId/billing', () => {
     ['TRIALING', 'active'],
   ] as const)('counts a %s subscription as live: %s, and no second checkout', async (status, state) => {
     const { cookie, business } = await signUpOwner(app);
-    await endTrial(business.id);
-    await subscribe(business.id, 'PRO', status);
+    await endTrial(prisma, business.id);
+    await subscribe(prisma, business.id, 'PRO', status);
 
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
       state,
@@ -142,8 +133,8 @@ describe('GET /businesses/:businessId/billing', () => {
 
   it('counts a PAUSED subscription as none', async () => {
     const { cookie, business } = await signUpOwner(app);
-    await endTrial(business.id);
-    await subscribe(business.id, 'PRO', 'PAUSED');
+    await endTrial(prisma, business.id);
+    await subscribe(prisma, business.id, 'PRO', 'PAUSED');
 
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
       state: 'expired',
@@ -194,7 +185,7 @@ describe('POST /businesses/:businessId/billing/checkout', () => {
 
   it('refuses a second subscription', async () => {
     const { cookie, business } = await signUpOwner(app);
-    await subscribe(business.id, 'STARTER', 'ACTIVE');
+    await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
     const createCheckout = spyOnCheckout();
 
     const res = await checkout(business.id, cookie).expect(409);
@@ -235,7 +226,7 @@ describe('PUT /businesses/:businessId/billing/plan', () => {
 
   it('asks Paddle to move the subscription to the chosen price, leaving the row to the webhook', async () => {
     const { cookie, business } = await signUpOwner(app);
-    const row = await subscribe(business.id, 'STARTER', 'ACTIVE');
+    const row = await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
     const changePlan = spyOnChange();
 
     await change(business.id, cookie).expect(204);
@@ -248,7 +239,7 @@ describe('PUT /businesses/:businessId/billing/plan', () => {
 
   it('does not call Paddle for the plan already bought', async () => {
     const { cookie, business } = await signUpOwner(app);
-    await subscribe(business.id, 'PRO', 'ACTIVE');
+    await subscribe(prisma, business.id, 'PRO', 'ACTIVE');
     const changePlan = spyOnChange();
 
     await change(business.id, cookie).expect(204);
@@ -259,7 +250,7 @@ describe('PUT /businesses/:businessId/billing/plan', () => {
   it('is for the owner only', async () => {
     const { business } = await signUpOwner(app);
     const admin = await memberOf(app, business.id, 'ADMIN');
-    await subscribe(business.id, 'STARTER', 'ACTIVE');
+    await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
     const changePlan = spyOnChange();
 
     await change(business.id, admin.cookie).expect(403);
@@ -277,7 +268,7 @@ describe('PUT /businesses/:businessId/billing/plan', () => {
   ] as const)('refuses on %s', async (_, status, data, message) => {
     const { cookie, business } = await signUpOwner(app);
     if (status) {
-      const row = await subscribe(business.id, 'STARTER', status);
+      const row = await subscribe(prisma, business.id, 'STARTER', status);
       await prisma.subscription.update({ where: { id: row.id, businessId: business.id }, data });
     }
     const changePlan = spyOnChange();
@@ -290,7 +281,7 @@ describe('PUT /businesses/:businessId/billing/plan', () => {
 
   it('answers 502 when Paddle fails', async () => {
     const { cookie, business } = await signUpOwner(app);
-    await subscribe(business.id, 'STARTER', 'ACTIVE');
+    await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
     spyOnChange().mockRejectedValue(new Error('Paddle is down'));
 
     await change(business.id, cookie).expect(502);
@@ -313,7 +304,7 @@ describe('POST /businesses/:businessId/billing/portal', () => {
 
   it('opens the portal of the subscription, a canceled one included', async () => {
     const { cookie, business } = await signUpOwner(app);
-    const row = await subscribe(business.id, 'PRO', 'CANCELED');
+    const row = await subscribe(prisma, business.id, 'PRO', 'CANCELED');
     const portalUrl = spyOnPortal();
 
     await portal(business.id, cookie).expect(201).expect({ url: 'https://portal.test/x' });
@@ -323,8 +314,8 @@ describe('POST /businesses/:businessId/billing/portal', () => {
 
   it('prefers the live subscription to one canceled later', async () => {
     const { cookie, business } = await signUpOwner(app);
-    const live = await subscribe(business.id, 'PRO', 'ACTIVE');
-    await subscribe(business.id, 'STARTER', 'CANCELED');
+    const live = await subscribe(prisma, business.id, 'PRO', 'ACTIVE');
+    await subscribe(prisma, business.id, 'STARTER', 'CANCELED');
     const portalUrl = spyOnPortal();
 
     await portal(business.id, cookie).expect(201);
@@ -345,7 +336,7 @@ describe('POST /businesses/:businessId/billing/portal', () => {
   it('is for the owner only', async () => {
     const { business } = await signUpOwner(app);
     const admin = await memberOf(app, business.id, 'ADMIN');
-    await subscribe(business.id, 'PRO', 'ACTIVE');
+    await subscribe(prisma, business.id, 'PRO', 'ACTIVE');
 
     await portal(business.id, admin.cookie).expect(403);
   });

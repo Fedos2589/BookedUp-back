@@ -1,0 +1,105 @@
+import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { endTrial, setPaddleEnv, signUpOwner, subscribe, unsetPaddleEnv } from './helpers.js';
+import { createTestApp } from './test-app.js';
+
+let app: INestApplication<App>;
+let prisma: PrismaService;
+
+beforeAll(async () => {
+  setPaddleEnv();
+  app = await createTestApp();
+  prisma = app.get(PrismaService);
+});
+
+afterAll(async () => {
+  await app.close();
+  unsetPaddleEnv();
+});
+
+const http = () => request(app.getHttpServer());
+
+// A Monday far ahead. The business is in Moscow (UTC+3): the window 10:00–13:00 is three slots from 07:00Z.
+const slot = (index: number) => ({
+  startsAt: `2030-01-07T${String(7 + index).padStart(2, '0')}:00:00.000Z`,
+  endsAt: `2030-01-07T${String(8 + index).padStart(2, '0')}:00:00.000Z`,
+});
+
+const phone = () => `+7${randomUUID().replace(/\D/g, '').padEnd(10, '0').slice(0, 10)}`;
+
+// An owner whose master Anna works on Mondays in hourly slots.
+const setUp = async () => {
+  const { cookie, business } = await signUpOwner(app);
+  const url = `/businesses/${business.id}`;
+  const staffId = (await http().post(`${url}/staff`).set('Cookie', cookie).send({ name: 'Anna' }).expect(201)).body
+    .id as string;
+  await http()
+    .put(`${url}/staff/${staffId}/weekly-windows`)
+    .set('Cookie', cookie)
+    .send({ windows: [{ weekday: 1, startMinute: 600, durationMinutes: 180, slotMinutes: 60, title: null }] })
+    .expect(200);
+  const post = (path: string, body: object, key?: string) => {
+    const req = http().post(`${url}/appointments${path}`).set('Cookie', cookie);
+    return (key ? req.set('Idempotency-Key', key) : req).send(body);
+  };
+  const booking = (index: number) => ({ staffId, ...slot(index), newClient: { name: 'Olga', phone: phone() } });
+  return { cookie, business, staffId, url, post, booking };
+};
+
+const subscriptionRequired = { statusCode: 402, error: 'Payment Required', code: 'subscriptionRequired' };
+
+describe('a business without a subscription, in the cabinet', () => {
+  it.each(['', '/walk-ins'])('takes no new booking (POST appointments%s)', async (path) => {
+    const { business, post, booking } = await setUp();
+    await endTrial(prisma, business.id);
+
+    // A walk-in is a seat: the gate answers before the meeting is looked for.
+    const seat = path ? { oneOffSessionId: randomUUID() } : {};
+
+    const res = await post(path, { ...booking(0), ...seat }).expect(402);
+
+    expect(res.body).toMatchObject(subscriptionRequired);
+    expect(await prisma.appointment.count({ where: { businessId: business.id } })).toBe(0);
+  });
+
+  it('still moves and cancels what was booked', async () => {
+    const { cookie, business, url, staffId, post, booking } = await setUp();
+    const { body } = await post('', booking(0)).expect(201);
+    await endTrial(prisma, business.id);
+
+    await http()
+      .patch(`${url}/appointments/${body.id as string}`)
+      .set('Cookie', cookie)
+      .send({ staffId, ...slot(1) })
+      .expect(200);
+    await http()
+      .patch(`${url}/appointments/${body.id as string}/status`)
+      .set('Cookie', cookie)
+      .send({ status: 'CANCELLED' })
+      .expect(200);
+  });
+
+  it('answers a repeat of a booking made before the trial ended with that booking', async () => {
+    const { business, post, booking } = await setUp();
+    const input = booking(0);
+    const key = randomUUID();
+    const first = await post('', input, key).expect(201);
+    await endTrial(prisma, business.id);
+
+    const repeat = await post('', input, key).expect(201);
+
+    expect(repeat.body).toEqual(first.body);
+  });
+
+  it('books again once a plan is bought', async () => {
+    const { business, post, booking } = await setUp();
+    await endTrial(prisma, business.id);
+    await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
+
+    await post('', booking(0)).expect(201);
+  });
+});

@@ -19,4 +19,14 @@ export const conflictErrorSchema = <const F extends readonly [string, ...string[
     field: z.enum(fields),
   });
 
+// 402: the business has no live subscription, or its plan has no room for one more master.
+export const paymentRequiredErrorSchema = z.object({
+  statusCode: z.literal(402),
+  error: z.literal('Payment Required'),
+  code: z.enum(['subscriptionRequired', 'staffLimit']),
+  message: z.string(),
+});
+
+export type PaymentRequiredError = z.infer<typeof paymentRequiredErrorSchema>;
+
 export const openApi = (schema: z.ZodType) => z.toJSONSchema(schema, { target: 'openapi-3.0' }) as object;
