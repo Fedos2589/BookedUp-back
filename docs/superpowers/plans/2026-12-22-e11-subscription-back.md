@@ -144,7 +144,7 @@ Commit `feat(billing): subscriptions table, trial and the access rule`.
 **Check:** `npm test -- env plans`, `npm run typecheck && npm run lint`.
 Commit `feat(billing): Paddle env and plan catalog`.
 
-### - [ ] B2b: the payment provider and the billing module
+### - [x] B2b: the payment provider and the billing module
 
 **Files:** new `src/billing/payment-provider.ts`, `src/billing/paddle.provider.ts`, `src/billing/billing.module.ts`,
 `src/app.module.ts`, `package.json`. Skill `back-nest`.
