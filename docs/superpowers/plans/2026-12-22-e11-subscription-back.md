@@ -207,7 +207,7 @@ AND subscriptions.business_id = excluded.business_id`; the time goes in as `${ev
 **Check:** `npm run test:int -- paddle-webhook`, `npm run typecheck && npm run lint`.
 Commit `feat(billing): Paddle subscription webhook`.
 
-### - [ ] B4: `GET /businesses/:businessId/billing` and `manageBilling`
+### - [x] B4: `GET /businesses/:businessId/billing` and `manageBilling`
 
 **Files:** `src/business/roles.ts`, `src/business/roles.spec.ts`, `src/business/business.policy.ts`, new
 `src/billing/billing.service.ts`, `src/billing/billing.controller.ts`, `src/billing/billing.schema.ts`,
