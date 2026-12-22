@@ -232,7 +232,7 @@ Commit `feat(billing): Paddle subscription webhook`.
 **Check:** `npm run test:int -- billing`, `npm test -- roles`, typecheck, lint.
 Commit `feat(billing): billing state endpoint and the manageBilling ability`.
 
-### - [ ] B5: checkout
+### - [x] B5: checkout
 
 **Files:** `src/billing/billing.controller.ts`, `billing.service.ts`, `billing.schema.ts`,
 `test/billing.int-spec.ts` (the provider overridden with a fake recording calls). Skills `back-access`,

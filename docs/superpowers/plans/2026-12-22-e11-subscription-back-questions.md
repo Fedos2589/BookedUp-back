@@ -38,3 +38,15 @@ SDK Paddle не даёт ни `signal`, ни настройки таймаута
 `@nestjs/resilience`.
 
 Статус: open
+
+## Q4 — checkout у бесплатного навсегда бизнеса (`billing_exempt`)
+
+2026-12-22. Задача B5, `src/billing/billing.service.ts`.
+
+План не говорит, можно ли начать checkout бизнесу с `billing_exempt = true`: платить ему не за что, а подписка ничего не
+изменит (exempt сильнее неё).
+
+**Принятое допущение:** не запрещаю — фронт по `state: 'exempt'` не показывает покупку. Запретить — это 409 в
+`BillingService.checkout`.
+
+Статус: open
