@@ -178,3 +178,24 @@ export const nextWeekday = (weekday: number, now = new Date()): string => {
 };
 export const nextMonday = (now = new Date()) => nextWeekday(1, now);
 export const nextTuesday = (now = new Date()) => nextWeekday(2, now);
+
+// Billing on: a whole PADDLE_* block of made-up ids. Set in beforeAll, before createTestApp (the env is read on
+// import, once per file); without it the app under test has Paddle off.
+export const PADDLE_TEST_ENV = {
+  PADDLE_ENVIRONMENT: 'sandbox',
+  PADDLE_API_KEY: 'test-api-key',
+  PADDLE_CLIENT_TOKEN: 'test_client_token',
+  PADDLE_WEBHOOK_SECRET: 'paddle-secret-for-tests',
+  PADDLE_PRICE_STARTER_MONTH: `pri_${'a'.repeat(25)}1`,
+  PADDLE_PRICE_STARTER_YEAR: `pri_${'a'.repeat(25)}2`,
+  PADDLE_PRICE_PRO_MONTH: `pri_${'a'.repeat(25)}3`,
+  PADDLE_PRICE_PRO_YEAR: `pri_${'a'.repeat(25)}4`,
+  PADDLE_PRICE_ADVANCED_MONTH: `pri_${'a'.repeat(25)}5`,
+  PADDLE_PRICE_ADVANCED_YEAR: `pri_${'a'.repeat(25)}6`,
+} as const;
+
+export const setPaddleEnv = () => void Object.assign(process.env, PADDLE_TEST_ENV);
+
+export const unsetPaddleEnv = () => {
+  for (const key of Object.keys(PADDLE_TEST_ENV)) delete process.env[key];
+};

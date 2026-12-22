@@ -39,7 +39,7 @@ export async function createTestApp({
   if (!throttle) builder = builder.overrideProvider(getStorageToken()).useValue(noLimits);
   const moduleRef = await builder.compile();
 
-  const app = configureApp(moduleRef.createNestApplication<NestExpressApplication>());
+  const app = configureApp(moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true }));
   await app.init();
   return app;
 }
