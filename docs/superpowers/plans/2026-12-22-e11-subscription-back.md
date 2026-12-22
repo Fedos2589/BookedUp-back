@@ -341,6 +341,9 @@ No app code. Each Paddle write below is shown to the user before it is run.
   silently off), no sandbox keys on `bookedup.live` (a test card would «pay» a subscription), and if production ran without Paddle for a while:
   `UPDATE businesses SET billing_exempt = true WHERE created_at < '<launch>'` to keep decision 4.
 
+- Before live payments are turned on: the dev stand `dev.bookedup.live` with the sandbox and its own database —
+  [2026-12-22-dev-stand.md](2026-12-22-dev-stand.md). Add it to the go-live checklist.
+
 **Check:** a sandbox checkout with the test card ends with a `subscriptions` row and `GET …/billing` →
 `active` (together with front F2). Commit `docs(billing): Paddle setup, local testing and go-live`.
 **After B8:** ask the user whether to push and open the PR. Don't push on your own.
