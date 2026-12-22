@@ -1,4 +1,11 @@
-import { ConflictException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.js';
@@ -13,6 +20,8 @@ const BILLING_OFF: Access = { state: 'exempt', canBook: true, staffLimit: null }
 
 @Injectable()
 export class BillingService {
+  private readonly logger = new Logger(BillingService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly plans: PlanCatalog,
@@ -68,7 +77,7 @@ export class BillingService {
       };
       throw new ConflictException(body);
     }
-    return this.payments.createCheckout({ businessId, priceId: this.plans.priceId(plan, interval) });
+    return this.fromPaddle(this.payments.createCheckout({ businessId, priceId: this.plans.priceId(plan, interval) }));
   }
 
   /** null when billing is off. */
@@ -78,6 +87,16 @@ export class BillingService {
     return environment && clientToken ? { environment, clientToken } : null;
   }
 
+  /** Paddle failing or not answering is not our bug: 502, so the front can say «try later». */
+  private async fromPaddle<T>(request: Promise<T>): Promise<T> {
+    try {
+      return await request;
+    } catch (error) {
+      this.logger.warn({ err: error }, 'Paddle request failed');
+      throw new BadGatewayException('Payment service unavailable');
+    }
+  }
+
   private businessOf(businessId: string) {
     return this.prisma.business.findUniqueOrThrow({
       where: { id: businessId },
@@ -85,11 +104,14 @@ export class BillingService {
     });
   }
 
-  /** PAUSED and CANCELED rows count as none; of several (two checkouts raced) the latest heard of wins. */
+  /**
+   * PAUSED and CANCELED rows count as none. Of several (two checkouts raced) one that goes on beats a cancelling
+   * one, then the latest bought: the order must not move with every event Paddle sends.
+   */
   private liveSubscription(businessId: string) {
     return this.prisma.subscription.findFirst({
       where: { businessId, status: { in: ['ACTIVE', 'TRIALING', 'PAST_DUE'] } },
-      orderBy: { eventAt: 'desc' },
+      orderBy: [{ cancelAt: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
     });
   }
 }

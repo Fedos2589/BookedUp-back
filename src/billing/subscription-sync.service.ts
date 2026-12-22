@@ -19,11 +19,9 @@ export class SubscriptionSyncService {
   ) {}
 
   async apply(event: SubscriptionEvent): Promise<void> {
-    const { businessId, subscriptionId } = event;
-    const business = businessId
-      ? await this.prisma.business.findUnique({ where: { id: businessId }, select: { id: true } })
-      : null;
-    if (!business) {
+    const { subscriptionId } = event;
+    const businessId = await this.businessIdOf(event);
+    if (!businessId) {
       this.logger.warn(`Paddle subscription ${subscriptionId} names no business of ours, skipped`);
       return;
     }
@@ -37,7 +35,7 @@ export class SubscriptionSyncService {
       ? await this.prisma.$executeRaw`
           INSERT INTO subscriptions (business_id, paddle_subscription_id, paddle_customer_id, status, plan, "interval",
                                      current_period_ends_at, cancel_at, event_at)
-          VALUES (${business.id}::uuid, ${subscriptionId}, ${event.customerId}, ${event.status}::subscription_status,
+          VALUES (${businessId}::uuid, ${subscriptionId}, ${event.customerId}, ${event.status}::subscription_status,
                   ${plan.plan}::plan, ${plan.interval}::billing_interval, ${periodEnd}::timestamptz,
                   ${cancelAt}::timestamptz, ${event.occurredAt}::timestamptz)
           ON CONFLICT (paddle_subscription_id) DO UPDATE
@@ -49,9 +47,24 @@ export class SubscriptionSyncService {
           UPDATE subscriptions
           SET status = ${event.status}::subscription_status, current_period_ends_at = ${periodEnd}::timestamptz,
               cancel_at = ${cancelAt}::timestamptz, event_at = ${event.occurredAt}::timestamptz, updated_at = now()
-          WHERE paddle_subscription_id = ${subscriptionId} AND business_id = ${business.id}::uuid
+          WHERE paddle_subscription_id = ${subscriptionId} AND business_id = ${businessId}::uuid
             AND event_at < ${event.occurredAt}::timestamptz`;
-    if (written === 0) await this.explain(event, business.id, plan !== null);
+    if (written === 0) await this.explain(event, businessId, plan !== null);
+  }
+
+  /** The business the event is about, if it is one of ours. */
+  private async businessIdOf({ businessId, subscriptionId }: SubscriptionEvent): Promise<string | undefined> {
+    if (businessId) {
+      const business = await this.prisma.business.findUnique({ where: { id: businessId }, select: { id: true } });
+      return business?.id;
+    }
+    // custom_data can be cleared in Paddle; a subscription saved before is still its business's, so that a
+    // cancellation is never lost. Across businesses on purpose: the Paddle id is all the event has.
+    const row = await this.prisma.subscription.findUnique({
+      where: { paddleSubscriptionId: subscriptionId },
+      select: { businessId: true },
+    });
+    return row?.businessId;
   }
 
   /** Why nothing was written. A late or repeated event is normal and stays quiet. */

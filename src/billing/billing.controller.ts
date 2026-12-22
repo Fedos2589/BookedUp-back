@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import {
+  ApiBadGatewayResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
@@ -50,6 +51,7 @@ export class BillingController {
   @ApiUnauthorizedResponse({ description: 'No live session' })
   @ApiForbiddenResponse({ description: 'Not the owner of this business, or no such business' })
   @ApiConflictResponse({ description: 'Already subscribed', schema: openApi(billingConflictSchema) })
+  @ApiBadGatewayResponse({ description: 'The payment service failed; try again later' })
   @ApiServiceUnavailableResponse({ description: 'Billing is off' })
   @ApiTooManyRequestsResponse({ description: 'Too many requests; try again later' })
   checkout(

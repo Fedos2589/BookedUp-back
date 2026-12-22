@@ -189,7 +189,9 @@ Commit `feat(billing): Paddle payment provider and billing module`.
 - `POST /paddle/webhook` — `@ApiExcludeController() @Public() @SkipThrottle()`, `@HttpCode(200)`,
   header `paddle-signature`, body from `req.rawBody`. Paddle off → 404 (tested in the new `test/paddle-off.int-spec.ts`; the other cases in the spec set `PADDLE_*`). Bad or missing signature (`InvalidWebhookSignatureError`, and only it)
   → 401. `parseWebhook` → `null` (not a subscription event, or one it can't read) → 200, nothing.
-- `SubscriptionSyncService.apply(event: SubscriptionEvent): Promise<void>`: `businessId` null or not a business → warn, return.
+- `SubscriptionSyncService.apply(event: SubscriptionEvent): Promise<void>`: `businessId` null → the business of the row
+  with this `paddleSubscriptionId` (`custom_data` cleared in Paddle must not lose a cancellation); no such row, or a
+  `businessId` that is not a business → warn, return.
   `planOf(priceId)` null (price replaced or a dashboard test price): a row with this `paddleSubscriptionId` exists →
   update only `status`, `cancelAt`, `currentPeriodEndsAt`, `eventAt` (same order guard), `plan`/`interval` stay —
   so a cancellation is never lost; no row → warn, return. Otherwise one statement:
@@ -215,7 +217,8 @@ Commit `feat(billing): Paddle subscription webhook`.
 
 - Ability `manageBilling: (role) => role === 'OWNER'` + `BusinessPolicy.manageBilling`.
 - `BillingService.accessOf(businessId: string, now: Date): Promise<Access>` — reads the business and its
-  live subscription (`status in ACTIVE|TRIALING|PAST_DUE`, newest `eventAt`), calls `billingAccess`; Paddle off
+  live subscription (`status in ACTIVE|TRIALING|PAST_DUE`; one without `cancelAt` first, then the latest bought —
+  not `eventAt`, which every renewal moves), calls `billingAccess`; Paddle off
   → `{ state: 'exempt', canBook: true, staffLimit: null }` without a query.
 - Response (`@ApiOkResponse` with the DTO, `@ApiTags('billing')`):
   `{ state, trialEndsAt, staffLimit, staffCount, subscription: { plan, interval, status, currentPeriodEndsAt, cancelAt } | null,
@@ -256,6 +259,7 @@ Commit `feat(billing): billing state endpoint and the manageBilling ability`.
   only `do_not_bill` during its trial); same plan and interval →
   204 without calling the provider. The row is **not** written here — the webhook brings the change.
 - `POST …/billing/portal` → `201 { url }`; no subscription at all (any status) → 409.
+- A failing Paddle call → 502 through `BillingService.fromPaddle` (as checkout), `@ApiBadGatewayResponse` on both.
 - Both `manageBilling`. Int tests with the fake: the provider got the subscription id and the new `priceId`;
   admin → 403; 409 cases (incl. scheduled cancel and `TRIALING`).
 
@@ -314,6 +318,8 @@ No app code. Each Paddle write below is shown to the user before it is run.
 
 - In the sandbox also check what Paddle answers to `PUT …/billing/plan` on a subscription with a scheduled cancel
   (B6 refuses it with 409 up front), and on a `TRIALING` subscription.
+- Check what Paddle does after failed charges (cancels or pauses the subscription) and whether a paused one can be
+  resumed in the portal; choose cancel, and write it in `docs/billing.md` (Q5: checkout is allowed while `PAUSED`).
 - Remove `trial_period` from the six sandbox prices (`prices.update`, `trial_period: null`).
 - Read and report `settings.checkoutPaymentMethods`, `settings.tax`, `settings.balanceCurrency`; change nothing.
 - Create a sandbox client token (`clientTokens.create`) → the user puts it in `.env` as `PADDLE_CLIENT_TOKEN`.

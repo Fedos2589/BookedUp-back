@@ -105,6 +105,52 @@ describe('GET /businesses/:businessId/billing', () => {
     });
   });
 
+  it('shows the subscription that goes on, not the cancelling one Paddle wrote about last', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    const extra = await subscribe(business.id, 'STARTER', 'ACTIVE');
+    await subscribe(business.id, 'ADVANCED', 'ACTIVE');
+    await prisma.subscription.update({
+      where: { id: extra.id, businessId: business.id },
+      data: { cancelAt: new Date(Date.now() + DAY), eventAt: new Date(Date.now() + 1000) },
+    });
+
+    expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
+      staffLimit: null,
+      subscription: { plan: 'ADVANCED', cancelAt: null },
+    });
+  });
+
+  it.each([
+    ['PAST_DUE', 'pastDue'],
+    ['TRIALING', 'active'],
+  ] as const)('counts a %s subscription as live: %s, and no second checkout', async (status, state) => {
+    const { cookie, business } = await signUpOwner(app);
+    await endTrial(business.id);
+    await subscribe(business.id, 'PRO', status);
+
+    expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
+      state,
+      staffLimit: 5,
+      subscription: { status },
+    });
+    await http()
+      .post(`/businesses/${business.id}/billing/checkout`)
+      .set('Cookie', cookie)
+      .send({ plan: 'PRO', interval: 'MONTH' })
+      .expect(409);
+  });
+
+  it('counts a PAUSED subscription as none', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    await endTrial(business.id);
+    await subscribe(business.id, 'PRO', 'PAUSED');
+
+    expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
+      state: 'expired',
+      subscription: null,
+    });
+  });
+
   it('is readable by a master and closed to a stranger', async () => {
     const { business } = await signUpOwner(app);
     const master = await memberOf(app, business.id, 'MASTER');
@@ -155,6 +201,15 @@ describe('POST /businesses/:businessId/billing/checkout', () => {
 
     expect(res.body).toMatchObject({ code: 'conflict', field: 'plan', message: 'Already subscribed' });
     expect(createCheckout).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 when Paddle fails', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    spyOnCheckout().mockRejectedValue(new Error('Paddle is down'));
+
+    const res = await checkout(business.id, cookie).expect(502);
+
+    expect(res.body).toMatchObject({ code: 'badGateway', message: 'Payment service unavailable' });
   });
 
   it('refuses a plan that is not on sale', async () => {

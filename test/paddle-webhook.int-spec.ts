@@ -151,6 +151,22 @@ describe('the Paddle webhook', () => {
     expect(await rows(id)).toMatchObject([{ status: 'CANCELED', plan: 'PRO', interval: 'MONTH' }]);
   });
 
+  it('records a cancellation of a saved subscription whose custom_data names no business', async () => {
+    const id = subscriptionId();
+    await deliver(event({ subscriptionId: id, businessId: await newBusinessId() })).expect(200);
+
+    await deliver(
+      event({
+        type: 'subscription.canceled',
+        subscriptionId: id,
+        status: 'canceled',
+        occurredAt: '2026-12-23T10:00:00Z',
+      }),
+    ).expect(200);
+
+    expect(await rows(id)).toMatchObject([{ status: 'CANCELED' }]);
+  });
+
   it('saves nothing for an unknown price on a new subscription', async () => {
     const id = subscriptionId();
 

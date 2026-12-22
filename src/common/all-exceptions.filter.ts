@@ -19,6 +19,7 @@ const BY_STATUS: Record<number, string> = {
   409: 'conflict',
   422: 'unprocessable',
   429: 'tooManyRequests',
+  502: 'badGateway',
   503: 'serviceUnavailable',
 };
 
