@@ -199,10 +199,17 @@ describe('masters on a plan', () => {
   });
 
   it('lets only one of two simultaneous adds take the last place', async () => {
-    const { staffId, add, change, active } = await onPlan('STARTER');
+    const { business, staffId, add, change, active } = await onPlan('STARTER');
     await change(staffId, { archived: true }).expect(200);
 
-    const statuses = (await Promise.all([add(), add()])).map((res) => res.status);
+    // Hold the business row until both adds are stuck on it, so they really overlap.
+    const adds = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM businesses WHERE id = ${business.id}::uuid FOR UPDATE`;
+      const sent = Promise.all([add(), add()]);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return { sent }; // wrapped: returning the promise itself would await it under the lock
+    });
+    const statuses = (await adds.sent).map((res) => res.status);
 
     expect(statuses.sort((a, b) => a - b)).toEqual([201, 402]);
     expect(await active()).toBe(1);
