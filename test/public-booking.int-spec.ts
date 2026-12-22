@@ -51,6 +51,7 @@ describe('GET /public/businesses/:slug', () => {
       ],
       maxDaysAhead: 31,
       clientSignIn: false,
+      bookingOpen: true,
     });
   });
 

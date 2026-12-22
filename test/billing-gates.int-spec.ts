@@ -4,7 +4,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { endTrial, setPaddleEnv, signUpOwner, subscribe, unsetPaddleEnv } from './helpers.js';
+import { bookAsClient, endTrial, nextMonday, setPaddleEnv, signUpOwner, subscribe, unsetPaddleEnv } from './helpers.js';
 import { createTestApp } from './test-app.js';
 
 let app: INestApplication<App>;
@@ -101,5 +101,60 @@ describe('a business without a subscription, in the cabinet', () => {
     await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
 
     await post('', booking(0)).expect(201);
+  });
+});
+
+describe('a business without a subscription, on its public page', () => {
+  const page = (slug: string) => http().get(`/public/businesses/${slug}`).expect(200);
+  // The visitor's window is a month ahead: the first Monday at least a week from now.
+  const soon = () => ({
+    startsAt: `${nextMonday()}T07:00:00.000Z`,
+    endsAt: `${nextMonday()}T08:00:00.000Z`,
+    name: 'Olga',
+  });
+
+  it('says so, and takes no booking, whether a master is named or not', async () => {
+    const { business, staffId } = await setUp();
+    await endTrial(prisma, business.id);
+
+    expect((await page(business.slug)).body).toMatchObject({ bookingOpen: false });
+    for (const who of [{}, { staffId }]) {
+      const res = await bookAsClient(app, business.slug, { ...soon(), ...who }).expect(402);
+      expect(res.body).toMatchObject(subscriptionRequired);
+    }
+    expect(await prisma.appointment.count({ where: { businessId: business.id } })).toBe(0);
+  });
+
+  it('answers 402 before looking for a free master', async () => {
+    const { business } = await setUp();
+    await endTrial(prisma, business.id);
+
+    // Nobody works at this hour: a search would answer 409.
+    const night = { startsAt: `${nextMonday()}T01:00:00.000Z`, endsAt: `${nextMonday()}T02:00:00.000Z` };
+
+    await bookAsClient(app, business.slug, { ...soon(), ...night }).expect(402);
+  });
+
+  it('answers a repeat of a booking made before the trial ended with that booking', async () => {
+    const { business } = await setUp();
+    const body = { ...soon(), phone: phone() };
+    const headers = { 'Idempotency-Key': randomUUID() };
+    const first = await bookAsClient(app, business.slug, body, headers).expect(201);
+    await endTrial(prisma, business.id);
+
+    const repeat = await bookAsClient(app, business.slug, body, headers).expect(201);
+
+    expect(repeat.body.booking).toEqual(first.body.booking);
+  });
+
+  it('is open during the trial and on a plan', async () => {
+    const { business } = await setUp();
+    expect((await page(business.slug)).body).toMatchObject({ bookingOpen: true });
+
+    await endTrial(prisma, business.id);
+    await subscribe(prisma, business.id, 'STARTER', 'ACTIVE');
+
+    expect((await page(business.slug)).body).toMatchObject({ bookingOpen: true });
+    await bookAsClient(app, business.slug, soon()).expect(201);
   });
 });

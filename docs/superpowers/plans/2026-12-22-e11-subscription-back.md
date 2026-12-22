@@ -283,7 +283,7 @@ Commit `feat(billing): billing state endpoint and the manageBilling ability`.
 **Check:** `npm run test:int -- billing-gates appointments`, typecheck, lint.
 Commit `feat(billing): no new cabinet bookings without a subscription`.
 
-### - [ ] B7b: the public page
+### - [x] B7b: the public page
 
 **Files:** `src/public-booking/public-booking.service.ts` (`business`, `book`), `public-booking.schema.ts`,
 `public-booking.controller.ts` (402 on `book`), `public-booking.module.ts`, `test/billing-gates.int-spec.ts`.

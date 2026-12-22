@@ -21,6 +21,7 @@ export const publicBusinessSchema = z.object({
   clientSignIn: z
     .boolean()
     .describe('Telegram is on, so a client can confirm a phone and book; false: call the business'),
+  bookingOpen: z.boolean().describe('false: the business takes no new bookings (no live subscription)'),
 });
 export type PublicBusinessDto = z.infer<typeof publicBusinessSchema>;
 
