@@ -107,6 +107,46 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, WHATSAPP_PHONE_NUMBER_ID: '1234567890' })).toThrow(/WHATSAPP/);
   });
 
+  const paddle = {
+    PADDLE_ENVIRONMENT: 'sandbox',
+    PADDLE_API_KEY: 'key',
+    PADDLE_CLIENT_TOKEN: 'test_token',
+    PADDLE_WEBHOOK_SECRET: 'secret',
+    ...Object.fromEntries(
+      ['STARTER', 'PRO', 'ADVANCED'].flatMap((plan, p) =>
+        ['MONTH', 'YEAR'].map((interval, i) => [`PADDLE_PRICE_${plan}_${interval}`, `pri_${`${p}${i}`.repeat(13)}`]),
+      ),
+    ),
+  };
+
+  it('takes the ten Paddle settings together or not at all', () => {
+    expect(Object.keys(paddle)).toHaveLength(10);
+    expect(validateEnv(valid).PADDLE_API_KEY).toBeUndefined();
+    expect(validateEnv({ ...valid, ...paddle })).toMatchObject(paddle);
+    for (const gone of Object.keys(paddle)) {
+      const rest = Object.fromEntries(Object.entries(paddle).filter(([key]) => key !== gone));
+      expect(() => validateEnv({ ...valid, ...rest })).toThrow(/PADDLE/);
+    }
+  });
+
+  // The second plan would be sold as the first one: paid for Advanced, limited as Starter.
+  it('refuses one price id standing for two plans', () => {
+    const twice = { ...paddle, PADDLE_PRICE_STARTER_MONTH: `pri_${'20'.repeat(13)}` };
+    expect(() => validateEnv({ ...valid, ...twice })).toThrow(/price ids must differ/);
+  });
+
+  it('refuses a price id that is not a Paddle one', () => {
+    expect(() => validateEnv({ ...valid, ...paddle, PADDLE_PRICE_PRO_YEAR: 'pro_1' })).toThrow(/PADDLE_PRICE_PRO_YEAR/);
+  });
+
+  it('takes live Paddle only in production', () => {
+    const live = { ...valid, ...paddle, PADDLE_ENVIRONMENT: 'production' };
+    expect(() => validateEnv(live)).toThrow(/PADDLE_ENVIRONMENT/);
+    expect(validateEnv({ ...live, NODE_ENV: 'production', APP_URL: 'https://app.example.com' })).toMatchObject({
+      PADDLE_ENVIRONMENT: 'production',
+    });
+  });
+
   it('names the missing variable', () => {
     expect(() => validateEnv({ REDIS_URL: valid.REDIS_URL })).toThrow(/DATABASE_URL/);
   });

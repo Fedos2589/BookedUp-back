@@ -1,0 +1,34 @@
+import type { SubscriptionStatus } from '../generated/prisma/enums.js';
+
+/** Who takes the money (as `Channel` in notifications): the only implementation is Paddle. */
+export interface PaymentProvider {
+  createCheckout(input: { businessId: string; priceId: string }): Promise<{ transactionId: string }>;
+  /** Charges or credits the difference at once (prorated_immediately). */
+  changePlan(subscriptionId: string, priceId: string): Promise<void>;
+  portalUrl(customerId: string, subscriptionId: string): Promise<string>;
+  /**
+   * null: not a subscription.* event, or one it cannot read (logged). Throws `InvalidWebhookSignatureError` on a bad
+   * signature.
+   */
+  parseWebhook(rawBody: string, signature: string): Promise<SubscriptionEvent | null>;
+}
+
+export interface SubscriptionEvent {
+  /** The provider's timestamp as sent (ISO 8601): a Date would drop the microseconds that order events. */
+  occurredAt: string;
+  subscriptionId: string;
+  customerId: string;
+  businessId: string | null;
+  status: SubscriptionStatus;
+  priceId: string;
+  currentPeriodEndsAt: Date | null;
+  cancelAt: Date | null;
+}
+
+export class InvalidWebhookSignatureError extends Error {
+  constructor() {
+    super('Webhook signature verification failed');
+  }
+}
+
+export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
