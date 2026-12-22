@@ -122,7 +122,7 @@ subscription the business takes no new bookings, but keeps everything it has.
 **Check:** `npx prisma migrate dev` applies; `npm test -- access` green; `npm run typecheck && npm run lint`.
 Commit `feat(billing): subscriptions table, trial and the access rule`.
 
-### - [ ] B2a: env and the plan catalog
+### - [x] B2a: env and the plan catalog
 
 **Files:** `src/config/env.ts`, `src/config/env.spec.ts`, `.env.example`, new `src/billing/plans.ts`,
 `src/billing/plans.spec.ts`. Skill `back-nest`.
