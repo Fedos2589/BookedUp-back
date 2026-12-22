@@ -50,7 +50,9 @@ export const checkoutResultSchema = z.object({
 
 export type CheckoutResult = z.infer<typeof checkoutResultSchema>;
 
-export const portalResultSchema = z.object({ url: z.url().describe('Short-lived: open at once') });
+export const portalResultSchema = z.object({
+  url: z.url().describe('The sign-in page of the portal, the same for everyone'),
+});
 
 export type PortalResult = z.infer<typeof portalResultSchema>;
 

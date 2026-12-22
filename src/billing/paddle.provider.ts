@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiError, Environment, Paddle } from '@paddle/paddle-node-sdk';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
 import type { Env } from '../config/env.js';
@@ -33,8 +34,8 @@ const subscriptionEvent = z.object({
   }),
 });
 
-// Anyone can open a checkout with the public client token, so custom_data is not ours until checked.
-const customData = z.object({ businessId: z.uuid() });
+// Anyone can open a checkout with the public client token and name any business: `sig` proves the checkout is ours.
+const customData = z.object({ businessId: z.uuid(), sig: z.string() });
 
 const dateOrNull = (value: string | undefined): Date | null => (value ? new Date(value) : null);
 
@@ -62,7 +63,7 @@ export class PaddleProvider implements PaymentProvider {
     const transaction = await this.answered(
       this.client.transactions.create({
         items: [{ priceId: input.priceId, quantity: 1 }],
-        customData: { businessId: input.businessId },
+        customData: { businessId: input.businessId, sig: this.signatureOf(input.businessId) },
       }),
     );
     return { transactionId: transaction.id };
@@ -87,11 +88,6 @@ export class PaddleProvider implements PaymentProvider {
     }
   }
 
-  async portalUrl(customerId: string, subscriptionId: string): Promise<string> {
-    const session = await this.answered(this.client.customerPortalSessions.create(customerId, [subscriptionId]));
-    return session.urls.general.overview;
-  }
-
   async parseWebhook(rawBody: string, signature: string): Promise<SubscriptionEvent | null> {
     // The SDK throws, not answers false, on a header it cannot split.
     const signed = await this.client.webhooks
@@ -110,19 +106,31 @@ export class PaddleProvider implements PaymentProvider {
     }
 
     const { data } = event.data;
-    const owner = customData.safeParse(data.custom_data);
     const change = data.scheduled_change;
     return {
       occurredAt: event.data.occurred_at,
       subscriptionId: data.id,
       customerId: data.customer_id,
-      businessId: owner.success ? owner.data.businessId : null,
+      businessId: this.signedBusinessId(data.custom_data),
       status: data.status,
       // No price on the item: unknown to the catalog, as any price made outside it.
       priceId: data.items[0]?.price?.id ?? '',
       currentPeriodEndsAt: dateOrNull(data.current_billing_period?.ends_at),
       cancelAt: dateOrNull(change?.action === 'cancel' ? change.effective_at : undefined),
     };
+  }
+
+  private signedBusinessId(data: unknown): string | null {
+    const named = customData.safeParse(data);
+    if (!named.success) return null;
+    const { businessId, sig } = named.data;
+    const [given, expected] = [Buffer.from(sig), Buffer.from(this.signatureOf(businessId))];
+    return given.length === expected.length && timingSafeEqual(given, expected) ? businessId : null;
+  }
+
+  // The webhook secret serves as the key; the prefix keeps these apart from Paddle's own signatures (`<ts>:<body>`).
+  private signatureOf(businessId: string): string {
+    return createHmac('sha256', this.webhookSecret).update(`checkout:${businessId}`).digest('hex');
   }
 
   /**

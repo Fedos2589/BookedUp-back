@@ -54,12 +54,14 @@ const envSchema = z
       .max(320)
       .regex(/^([^<>@\s][^<>]*<[^<>@\s]+@[^<>@\s]+>|[^<>@\s]+@[^<>@\s]+)$/)
       .optional(),
-    // Paddle (subscriptions): all ten go together; without them billing is off and every business may book. The
+    // Paddle (subscriptions): all eleven go together; without them billing is off and every business may book. The
     // environment is never defaulted. The client token is public (the front gets it), the key and the secret are not.
     PADDLE_ENVIRONMENT: z.enum(['sandbox', 'production']).optional(),
     PADDLE_API_KEY: z.string().min(1).optional(),
     PADDLE_CLIENT_TOKEN: z.string().min(1).optional(),
     PADDLE_WEBHOOK_SECRET: z.string().min(1).optional(),
+    // The account's own portal page, where a customer signs in through a letter; the API does not give it.
+    PADDLE_PORTAL_URL: z.url({ protocol: /^https$/ }).optional(),
     PADDLE_PRICE_STARTER_MONTH: paddlePriceId,
     PADDLE_PRICE_STARTER_YEAR: paddlePriceId,
     PADDLE_PRICE_PRO_MONTH: paddlePriceId,
@@ -92,10 +94,10 @@ const envSchema = z
     (env) => {
       const paddle = Object.entries(env).filter(([key]) => key.startsWith('PADDLE_'));
       return (
-        paddle.every(([, value]) => value === undefined) || paddle.filter(([, v]) => v !== undefined).length === 10
+        paddle.every(([, value]) => value === undefined) || paddle.filter(([, v]) => v !== undefined).length === 11
       );
     },
-    { path: ['PADDLE_API_KEY'], message: 'the ten PADDLE_* variables go together' },
+    { path: ['PADDLE_API_KEY'], message: 'the eleven PADDLE_* variables go together' },
   )
   // One id under two plans would sell one of them and limit the business as the other (PlanCatalog.planOf).
   .refine(

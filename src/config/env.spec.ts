@@ -112,6 +112,7 @@ describe('validateEnv', () => {
     PADDLE_API_KEY: 'key',
     PADDLE_CLIENT_TOKEN: 'test_token',
     PADDLE_WEBHOOK_SECRET: 'secret',
+    PADDLE_PORTAL_URL: 'https://customer-portal.paddle.com/cpl_1',
     ...Object.fromEntries(
       ['STARTER', 'PRO', 'ADVANCED'].flatMap((plan, p) =>
         ['MONTH', 'YEAR'].map((interval, i) => [`PADDLE_PRICE_${plan}_${interval}`, `pri_${`${p}${i}`.repeat(13)}`]),
@@ -119,8 +120,8 @@ describe('validateEnv', () => {
     ),
   };
 
-  it('takes the ten Paddle settings together or not at all', () => {
-    expect(Object.keys(paddle)).toHaveLength(10);
+  it('takes the eleven Paddle settings together or not at all', () => {
+    expect(Object.keys(paddle)).toHaveLength(11);
     expect(validateEnv(valid).PADDLE_API_KEY).toBeUndefined();
     expect(validateEnv({ ...valid, ...paddle })).toMatchObject(paddle);
     for (const gone of Object.keys(paddle)) {

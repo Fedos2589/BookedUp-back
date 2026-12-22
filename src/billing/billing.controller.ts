@@ -61,7 +61,7 @@ export class BillingController {
     @Param('businessId', { schema: z.uuid() }) businessId: string,
     @Body({ schema: checkoutSchema }) body: CheckoutInput,
   ): Promise<CheckoutResult> {
-    return this.billing.checkout(businessId, body);
+    return this.billing.checkout(businessId, body, new Date());
   }
 
   @Put('plan')
@@ -83,16 +83,18 @@ export class BillingController {
     @Param('businessId', { schema: z.uuid() }) businessId: string,
     @Body({ schema: checkoutSchema }) body: CheckoutInput,
   ): Promise<void> {
-    return this.billing.changePlan(businessId, body);
+    return this.billing.changePlan(businessId, body, new Date());
   }
 
   @Post('portal')
   @MayInBusiness('manageBilling')
-  @ApiCreatedResponse({ description: "A link to Paddle's customer portal", schema: openApi(portalResultSchema) })
+  @ApiCreatedResponse({
+    description: "Paddle's customer portal: the payer signs in with the email used to pay",
+    schema: openApi(portalResultSchema),
+  })
   @ApiUnauthorizedResponse({ description: 'No live session' })
   @ApiForbiddenResponse({ description: 'Not the owner of this business, or no such business' })
   @ApiConflictResponse({ description: 'Nothing was ever bought', schema: openApi(billingConflictSchema) })
-  @ApiBadGatewayResponse({ description: 'The payment service failed; try again later' })
   @ApiServiceUnavailableResponse({ description: 'Billing is off' })
   @ApiTooManyRequestsResponse({ description: 'Too many requests; try again later' })
   portal(@Param('businessId', { schema: z.uuid() }) businessId: string): Promise<PortalResult> {

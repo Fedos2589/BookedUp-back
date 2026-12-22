@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import { createHmac, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -26,6 +26,10 @@ const sign = (body: string, secret: string = PADDLE_TEST_ENV.PADDLE_WEBHOOK_SECR
   return `ts=${ts};h1=${createHmac('sha256', secret).update(`${ts}:${body}`).digest('hex')}`;
 };
 
+// What createCheckout puts next to the business id: proof that the checkout was ours.
+const checkoutSig = (businessId: string) =>
+  createHmac('sha256', PADDLE_TEST_ENV.PADDLE_WEBHOOK_SECRET).update(`checkout:${businessId}`).digest('hex');
+
 const deliver = (payload: object, signature?: string | null) => {
   const body = JSON.stringify(payload);
   const req = request(app.getHttpServer()).post('/paddle/webhook').set('Content-Type', 'application/json');
@@ -37,6 +41,7 @@ interface EventOptions {
   occurredAt?: string;
   subscriptionId: string;
   businessId?: string;
+  sig?: string;
   status?: string;
   priceId?: string;
   cancelAt?: string;
@@ -48,6 +53,7 @@ const event = ({
   occurredAt = '2026-12-22T10:00:00.000000Z',
   subscriptionId,
   businessId,
+  sig = businessId && checkoutSig(businessId),
   status = 'active',
   priceId = PADDLE_TEST_ENV.PADDLE_PRICE_PRO_MONTH,
   cancelAt,
@@ -58,7 +64,7 @@ const event = ({
     id: subscriptionId,
     customer_id: 'ctm_test',
     status,
-    custom_data: businessId ? { businessId } : null,
+    custom_data: businessId ? { businessId, sig } : null,
     items: [{ price: { id: priceId } }],
     current_billing_period: { ends_at: '2027-01-22T10:00:00Z' },
     scheduled_change: cancelAt ? { action: 'cancel', effective_at: cancelAt } : null,
@@ -151,7 +157,10 @@ describe('the Paddle webhook', () => {
     expect(await rows(id)).toMatchObject([{ status: 'CANCELED', plan: 'PRO', interval: 'MONTH' }]);
   });
 
-  it('records a cancellation of a saved subscription whose custom_data names no business', async () => {
+  it.each([
+    ['no business', undefined],
+    ['a business that does not exist', randomUUID()],
+  ])('records a cancellation of a saved subscription whose custom_data names %s', async (_, named) => {
     const id = subscriptionId();
     await deliver(event({ subscriptionId: id, businessId: await newBusinessId() })).expect(200);
 
@@ -159,6 +168,7 @@ describe('the Paddle webhook', () => {
       event({
         type: 'subscription.canceled',
         subscriptionId: id,
+        businessId: named,
         status: 'canceled',
         occurredAt: '2026-12-23T10:00:00Z',
       }),
@@ -167,14 +177,29 @@ describe('the Paddle webhook', () => {
     expect(await rows(id)).toMatchObject([{ status: 'CANCELED' }]);
   });
 
-  it('saves nothing for an unknown price on a new subscription', async () => {
+  // The client token is public: anyone can open a checkout that names any business.
+  it('saves nothing for a new subscription whose business we did not sign', async () => {
+    const [unsigned, forged] = [subscriptionId(), subscriptionId()];
+    const businessId = await newBusinessId();
+    const sigOfAnother = checkoutSig(await newBusinessId());
+
+    await deliver(event({ subscriptionId: unsigned, businessId, sig: '' })).expect(200);
+    await deliver(event({ subscriptionId: forged, businessId, sig: sigOfAnother })).expect(200);
+
+    expect(await prisma.subscription.count({ where: { businessId } })).toBe(0);
+  });
+
+  it('saves nothing for an unknown price on a new subscription, and logs an error: it was paid for', async () => {
     const id = subscriptionId();
+    const error = vi.spyOn(Logger.prototype, 'error').mockReturnValue(undefined);
 
     await deliver(
       event({ subscriptionId: id, businessId: await newBusinessId(), priceId: `pri_${'z'.repeat(26)}` }),
     ).expect(200);
 
     expect(await rows(id)).toEqual([]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(id));
+    error.mockRestore();
   });
 
   it('saves nothing without a business, or with one that does not exist', async () => {
@@ -187,27 +212,22 @@ describe('the Paddle webhook', () => {
     expect(await rows(foreign)).toEqual([]);
   });
 
-  it("never moves a subscription to another business, nor changes it in that business's name", async () => {
+  it('never moves a saved subscription to another business named in custom_data', async () => {
     const id = subscriptionId();
     const businessId = await newBusinessId();
     await deliver(event({ subscriptionId: id, businessId })).expect(200);
-    const first = await rows(id);
-    const other = await newBusinessId();
 
-    for (const priceId of [PADDLE_TEST_ENV.PADDLE_PRICE_STARTER_MONTH, `pri_${'z'.repeat(26)}`]) {
-      await deliver(
-        event({
-          type: 'subscription.updated',
-          subscriptionId: id,
-          businessId: other,
-          status: 'canceled',
-          priceId,
-          occurredAt: '2026-12-23T10:00:00Z',
-        }),
-      ).expect(200);
-    }
+    await deliver(
+      event({
+        type: 'subscription.updated',
+        subscriptionId: id,
+        businessId: await newBusinessId(),
+        status: 'past_due',
+        occurredAt: '2026-12-23T10:00:00Z',
+      }),
+    ).expect(200);
 
-    expect(await rows(id)).toEqual(first);
+    expect(await rows(id)).toMatchObject([{ businessId, status: 'PAST_DUE' }]);
   });
 
   it('refuses a bad or missing signature', async () => {

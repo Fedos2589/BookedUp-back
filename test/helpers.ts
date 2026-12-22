@@ -186,6 +186,7 @@ export const PADDLE_TEST_ENV = {
   PADDLE_API_KEY: 'test-api-key',
   PADDLE_CLIENT_TOKEN: 'test_client_token',
   PADDLE_WEBHOOK_SECRET: 'paddle-secret-for-tests',
+  PADDLE_PORTAL_URL: 'https://portal.test/cpl_test',
   PADDLE_PRICE_STARTER_MONTH: `pri_${'a'.repeat(25)}1`,
   PADDLE_PRICE_STARTER_YEAR: `pri_${'a'.repeat(25)}2`,
   PADDLE_PRICE_PRO_MONTH: `pri_${'a'.repeat(25)}3`,

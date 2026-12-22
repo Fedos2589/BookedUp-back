@@ -8,7 +8,6 @@ export interface PaymentProvider {
    * has on that price. Throws `PaymentDeclinedError` when the charge is declined.
    */
   changePlan(subscriptionId: string, priceId: string): Promise<void>;
-  portalUrl(customerId: string, subscriptionId: string): Promise<string>;
   /**
    * null: not a subscription.* event, or one it cannot read (logged). Throws `InvalidWebhookSignatureError` on a bad
    * signature.
@@ -21,6 +20,7 @@ export interface SubscriptionEvent {
   occurredAt: string;
   subscriptionId: string;
   customerId: string;
+  /** The business whose checkout we opened; null when the event does not prove it names one of ours. */
   businessId: string | null;
   status: SubscriptionStatus;
   priceId: string;

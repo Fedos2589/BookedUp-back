@@ -20,6 +20,7 @@ const sign = (body: string) => {
 };
 
 const businessId = randomUUID();
+const sig = createHmac('sha256', secret).update(`checkout:${businessId}`).digest('hex');
 
 const body = (eventType: string, data: object = {}) =>
   JSON.stringify({
@@ -31,7 +32,7 @@ const body = (eventType: string, data: object = {}) =>
       id: 'sub_1',
       status: 'past_due',
       customer_id: 'ctm_1',
-      custom_data: { businessId },
+      custom_data: { businessId, sig },
       items: [{ quantity: 1, price: { id: 'pri_1', unit_price: { amount: '1000', currency_code: 'USD' } } }],
       current_billing_period: { starts_at: '2030-01-01T00:00:00Z', ends_at: '2030-02-01T00:00:00Z' },
       billing_cycle: { interval: 'month', frequency: 1 },
@@ -66,14 +67,20 @@ describe('PaddleProvider.parseWebhook', () => {
     await expect(parse(raw)).resolves.toMatchObject({ status: 'PAUSED', currentPeriodEndsAt: null, cancelAt: null });
   });
 
-  it.each([null, {}, { businessId: 'not-a-uuid' }, { businessId: 7 }])(
-    'has no business for custom_data %j',
-    async (customData) => {
-      await expect(parse(body('subscription.created', { custom_data: customData }))).resolves.toMatchObject({
-        businessId: null,
-      });
-    },
-  );
+  it.each([
+    null,
+    {},
+    { businessId: 'not-a-uuid', sig },
+    { businessId: 7, sig },
+    { businessId },
+    { businessId, sig: 'short' },
+    { businessId, sig: '0'.repeat(64) },
+    { businessId: randomUUID(), sig },
+  ])('has no business for custom_data %j', async (customData) => {
+    await expect(parse(body('subscription.created', { custom_data: customData }))).resolves.toMatchObject({
+      businessId: null,
+    });
+  });
 
   it('is null for an event that is not about a subscription', async () => {
     const raw = JSON.stringify({
@@ -131,7 +138,7 @@ describe('PaddleProvider requests', () => {
     expect(sent()).toEqual({
       url: 'https://sandbox-api.paddle.com/transactions?', // the SDK's, for its empty query
       method: 'POST',
-      body: { items: [{ price_id: 'pri_1', quantity: 1 }], custom_data: { businessId } },
+      body: { items: [{ price_id: 'pri_1', quantity: 1 }], custom_data: { businessId, sig } },
     });
   });
 
@@ -197,22 +204,10 @@ describe('PaddleProvider requests', () => {
     await expect(provider.changePlan('sub_1', 'pri_2')).rejects.not.toBeInstanceOf(PaymentDeclinedError);
   });
 
-  it('opens a portal session for the subscription', async () => {
-    answer({ id: 'cpls_1', urls: { general: { overview: 'https://portal.example' }, subscriptions: [] } });
-
-    await expect(provider.portalUrl('ctm_1', 'sub_1')).resolves.toBe('https://portal.example');
-    expect(sent()).toEqual({
-      url: 'https://sandbox-api.paddle.com/customers/ctm_1/portal-sessions',
-      method: 'POST',
-      body: { subscription_ids: ['sub_1'] },
-    });
-  });
-
   // The SDK passes no signal to fetch: without a limit of our own a silent Paddle holds the request for minutes.
   it.each([
     ['createCheckout', () => provider.createCheckout({ businessId, priceId: 'pri_1' })],
     ['changePlan', () => provider.changePlan('sub_1', 'pri_2')],
-    ['portalUrl', () => provider.portalUrl('ctm_1', 'sub_1')],
   ])('%s gives up after 10 s without an answer', async (_name, call) => {
     vi.useFakeTimers();
     fetchMock.mockReturnValue(new Promise(() => {}));

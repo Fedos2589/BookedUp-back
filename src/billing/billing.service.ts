@@ -55,7 +55,7 @@ export class BillingService {
     if (!this.plans.isOn()) return BILLING_OFF;
     const [business, subscription] = await Promise.all([
       this.businessOf(businessId, db),
-      this.liveSubscription(businessId, db),
+      this.liveSubscription(businessId, now, db),
     ]);
     return billingAccess(business, subscription, now);
   }
@@ -78,7 +78,7 @@ export class BillingService {
   async describe(businessId: string, now: Date): Promise<Billing> {
     const [business, subscription, staffCount] = await Promise.all([
       this.businessOf(businessId),
-      this.liveSubscription(businessId),
+      this.liveSubscription(businessId, now),
       this.prisma.staff.count({ where: { businessId, archivedAt: null } }),
     ]);
     const { state, staffLimit } = this.plans.isOn() ? billingAccess(business, subscription, now) : BILLING_OFF;
@@ -100,16 +100,16 @@ export class BillingService {
   }
 
   /** A new subscription; one that is already live is changed, not bought again. */
-  async checkout(businessId: string, { plan, interval }: CheckoutInput): Promise<CheckoutResult> {
+  async checkout(businessId: string, { plan, interval }: CheckoutInput, now: Date): Promise<CheckoutResult> {
     if (!this.plans.isOn()) throw new ServiceUnavailableException('Billing is off');
-    if (await this.liveSubscription(businessId)) throw conflict('Already subscribed');
+    if (await this.liveSubscription(businessId, now)) throw conflict('Already subscribed');
     return this.fromPaddle(this.payments.createCheckout({ businessId, priceId: this.plans.priceId(plan, interval) }));
   }
 
   /** Moves the live subscription to another price. The row changes only when the webhook brings the news. */
-  async changePlan(businessId: string, { plan, interval }: CheckoutInput): Promise<void> {
+  async changePlan(businessId: string, { plan, interval }: CheckoutInput, now: Date): Promise<void> {
     if (!this.plans.isOn()) throw new ServiceUnavailableException('Billing is off');
-    const subscription = await this.liveSubscription(businessId);
+    const subscription = await this.liveSubscription(businessId, now);
     if (!subscription) throw conflict('No live subscription');
     // Paddle refuses item changes in these states, and takes only `do_not_bill` during its own trial.
     if (subscription.cancelAt || subscription.status === 'PAST_DUE') {
@@ -122,15 +122,15 @@ export class BillingService {
     );
   }
 
-  /** Paddle's page for the card, the invoices and the cancel; a lapsed subscription still has invoices. */
+  /**
+   * Paddle's page for the card, the invoices and the cancel; a lapsed subscription still has invoices. Not a link that
+   * signs in: Paddle ties a payment to the customer of the email typed in the checkout, which may be somebody else's.
+   */
   async portal(businessId: string): Promise<PortalResult> {
-    if (!this.plans.isOn()) throw new ServiceUnavailableException('Billing is off');
-    const subscription =
-      (await this.liveSubscription(businessId)) ??
-      (await this.prisma.subscription.findFirst({ where: { businessId }, orderBy: { createdAt: 'desc' } }));
-    if (!subscription) throw conflict('No subscription');
-    const { paddleCustomerId, paddleSubscriptionId } = subscription;
-    return { url: await this.fromPaddle(this.payments.portalUrl(paddleCustomerId, paddleSubscriptionId)) };
+    const url = this.config.get('PADDLE_PORTAL_URL', { infer: true });
+    if (!url) throw new ServiceUnavailableException('Billing is off');
+    if (!(await this.prisma.subscription.findFirst({ where: { businessId } }))) throw conflict('No subscription');
+    return { url };
   }
 
   /** null when billing is off. */
@@ -160,12 +160,17 @@ export class BillingService {
   }
 
   /**
-   * PAUSED and CANCELED rows count as none. Of several (two checkouts raced) one that goes on beats a cancelling
+   * PAUSED and CANCELED rows count as none, and so does one whose scheduled cancel has passed: the webhook that says
+   * so may be lost. Of several (two checkouts raced) one that goes on beats a cancelling
    * one, then the latest bought: the order must not move with every event Paddle sends.
    */
-  private liveSubscription(businessId: string, db: Prisma.TransactionClient = this.prisma) {
+  private liveSubscription(businessId: string, now: Date, db: Prisma.TransactionClient = this.prisma) {
     return db.subscription.findFirst({
-      where: { businessId, status: { in: ['ACTIVE', 'TRIALING', 'PAST_DUE'] } },
+      where: {
+        businessId,
+        status: { in: ['ACTIVE', 'TRIALING', 'PAST_DUE'] },
+        OR: [{ cancelAt: null }, { cancelAt: { gt: now } }],
+      },
       orderBy: [{ cancelAt: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
     });
   }

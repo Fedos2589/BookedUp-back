@@ -38,9 +38,12 @@ subscription the business takes no new bookings, but keeps everything it has.
   only bookings are refused; decision 3). `PAUSED`/`CANCELED` rows count as none.
 - **Checkout is created by the back** (`POST …/billing/checkout` → Paddle transaction with
   `custom_data.businessId`); the front opens `Paddle.Checkout.open({ transactionId })`. Only the owner can start one.
-  Known gap: the client token is public, so someone can open a Paddle checkout by hand with any
-  `customData.businessId`. Accepted for now (no money is lost; the worst case is a foreign subscription on a
-  business — the owner gets 409 on checkout and can't be fixed without support); described in `docs/billing.md` (B8).
+  The client token is public, so someone can open a Paddle checkout by hand with any `customData.businessId`:
+  the back signs the id (`custom_data.sig`, HMAC with the webhook secret), and the webhook takes a new subscription
+  only with that signature; a saved one is found by its Paddle id. (Review of PR #99.)
+- **The portal link does not sign in** (review of PR #99): Paddle ties a payment to the customer of the email typed in
+  the checkout, unverified, so an authenticated session could open somebody else's portal. `PADDLE_PORTAL_URL` (the
+  eleventh variable) is the account's sign-in page; `POST …/billing/portal` returns it without calling Paddle.
 - **Paddle off = gate off.** Without the `PADDLE_*` env vars every business books (local dev, and a production
   deploy before the live account is verified). `PADDLE_ENVIRONMENT` is required whenever the key is set — never
   defaulted.
@@ -327,6 +330,8 @@ No app code. Each Paddle write below is shown to the user before it is run.
 - Remove `trial_period` from the six sandbox prices (`prices.update`, `trial_period: null`).
 - Read and report `settings.checkoutPaymentMethods`, `settings.tax`, `settings.balanceCurrency`; change nothing.
 - Create a sandbox client token (`clientTokens.create`) → the user puts it in `.env` as `PADDLE_CLIENT_TOKEN`.
+- Find the portal's sign-in page in the dashboard (sandbox and live differ) → `PADDLE_PORTAL_URL`; check that it asks
+  for the email and shows the subscription. Check too that `custom_data.sig` reaches the subscription's webhook.
 - Default payment link of the sandbox → `http://localhost:5173/pay` (`settings.checkoutUrl.update`; front F1 serves
   that page; production isn't used with the sandbox: `bookedup.live/pay` is a go-live item, set in the live account).
   `forbidden` → tell the user to grant `checkout_settings.write` or set it in Checkout > Checkout settings.
@@ -334,8 +339,8 @@ No app code. Each Paddle write below is shown to the user before it is run.
   (`notificationSettings.create`); its secret → `PADDLE_WEBHOOK_SECRET`.
 - `docs/billing.md`: the env block; local testing (tunnel, the webhook simulator, test card `4242 4242 4242 4242`);
   the access rule and the 402s; the double-subscription race (review focus 2; with different emails the two are two
-  Paddle customers, the portal opens only one, and the other is cancelled through support); the known gap that the public client token lets anyone open a
-  checkout with any `customData.businessId` (planning decisions); **go-live checklist** — live
+  Paddle customers, and each signs in to the portal with its own email); a changed `PADDLE_WEBHOOK_SECRET` makes
+  checkouts opened before it unsigned, so a payment in them is skipped with a warn; **go-live checklist** — live
   catalog with the same prices, live client token and notification to `https://bookedup.live/api/paddle/webhook`,
   live price IDs in the server's env (the `PADDLE_*` block of `deploy/api.env.example`: without it billing is
   silently off), no sandbox keys on `bookedup.live` (a test card would «pay» a subscription), and if production ran without Paddle for a while:
