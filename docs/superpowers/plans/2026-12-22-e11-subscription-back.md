@@ -11,7 +11,9 @@ subscription the business takes no new bookings, but keeps everything it has.
 **Common plan:** [2026-11-25-e11-subscription.md](2026-11-25-e11-subscription.md) (provider choice, decisions).
 **Front:** `~/work/BookedUp-front/docs/plans/2026-12-22-e11-subscription-front.md` (tasks F1–F5, after B4–B7c).
 
-**Branch:** `feat/e11-billing` from `main`, one PR, reviewed by Opus on its own diff.
+**Ветка эпика: epic/e11-billing** (from `main`; batches `batch/e11-billing-<N>` are reviewed by Opus and merged into it).
+
+**Скоп прогона: B1, B2a, B2b, B3, B4, B5, B6, B7a, B7b, B7c** (B8 — separately, with the user).
 
 ## Decisions (2026-12-22, the user's — don't re-ask)
 
