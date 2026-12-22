@@ -2,8 +2,9 @@ import { AuthorizationService } from '@nestjs/authorization';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-types.js';
+import { BillingService } from '../billing/billing.service.js';
 import { BusinessPolicy } from '../business/business.policy.js';
-
+import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { violatedForeignKey, violatedUniqueConstraint } from '../prisma/unique-violation.js';
 import type { CreateStaffInput, StaffConflict, StaffMember, UpdateStaffInput } from './staff.schema.js';
@@ -20,6 +21,7 @@ export class StaffService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authorization: AuthorizationService,
+    private readonly billing: BillingService,
   ) {}
 
   // Archived ones too: the front shows them apart, and past bookings (E6) still name them.
@@ -39,7 +41,12 @@ export class StaffService {
   async create(actor: AuthUser, businessId: string, input: CreateStaffInput): Promise<StaffMember> {
     await this.authorizeFor(actor, businessId, input.userId ?? null);
     try {
-      return toStaffMember(await this.prisma.staff.create({ data: { businessId, ...input }, select: staffSelect }));
+      const staff = await this.prisma.$transaction(async (tx) => {
+        await this.lockTeam(tx, businessId);
+        await this.billing.assertStaffRoom(businessId, new Date(), tx);
+        return tx.staff.create({ data: { businessId, ...input }, select: staffSelect });
+      });
+      return toStaffMember(staff);
     } catch (error) {
       if (violatedForeignKey(error) === 'staff_user_id_business_id_fkey')
         throw new BadRequestException(['userId: Not a member of this business']);
@@ -59,7 +66,7 @@ export class StaffService {
 
   // Scoped by businessId: a staff id from another business is not found, not changed.
   // The date someone left is set once: archived: true on an archived row keeps it, so a form
-  // that sends every field again doesn't move it. One transaction, no read before the write.
+  // that sends every field again doesn't move it.
   async update(
     actor: AuthUser,
     businessId: string,
@@ -69,16 +76,23 @@ export class StaffService {
     const where = { id: staffId, businessId };
     await this.authorizeChangeOf(actor, businessId, staffId);
 
-    const archive = this.prisma.staff.updateMany({
-      where: { ...where, archivedAt: null },
-      data: { archivedAt: new Date() },
+    const [staff] = await this.prisma.$transaction(async (tx) => {
+      if (archived === true) {
+        await tx.staff.updateMany({ where: { ...where, archivedAt: null }, data: { archivedAt: new Date() } });
+      }
+      if (archived === false) {
+        // Looked at under the lock: only bringing someone back takes a place on the plan.
+        await this.lockTeam(tx, businessId);
+        if (await tx.staff.count({ where: { ...where, archivedAt: { not: null } } })) {
+          await this.billing.assertStaffRoom(businessId, new Date(), tx);
+        }
+      }
+      return tx.staff.updateManyAndReturn({
+        where,
+        data: { name, ...(archived === false && { archivedAt: null }) },
+        select: staffSelect,
+      });
     });
-    const change = this.prisma.staff.updateManyAndReturn({
-      where,
-      data: { name, ...(archived === false && { archivedAt: null }) },
-      select: staffSelect,
-    });
-    const [staff] = archived ? (await this.prisma.$transaction([archive, change]))[1] : await change;
     if (!staff) throw new NotFoundException();
     return toStaffMember(staff);
   }
@@ -96,6 +110,12 @@ export class StaffService {
     const staff = await this.prisma.staff.findFirst({ where: { id: staffId, businessId }, select: { userId: true } });
     if (!staff) throw new NotFoundException();
     return staff;
+  }
+
+  // One at a time per business adds a master, so two can't both take the last place on the plan.
+  // NO KEY: rows that only refer to the business (bookings, clients) don't wait.
+  private async lockTeam(tx: Prisma.TransactionClient, businessId: string): Promise<void> {
+    await tx.$queryRaw`SELECT 1 FROM businesses WHERE id = ${businessId}::uuid FOR NO KEY UPDATE`;
   }
 
   // Whose schedule one may touch follows roles.ts: a member's counts as that member, one without

@@ -299,7 +299,7 @@ Skill `back-api-contract`.
 **Check:** `npm run test:int -- billing-gates public-booking`, typecheck, lint.
 Commit `feat(billing): the public page closes without a subscription`.
 
-### - [ ] B7c: masters by plan
+### - [x] B7c: masters by plan
 
 **Files:** `src/staff/staff.service.ts`, `staff.controller.ts`, `staff.module.ts`,
 `test/billing-gates.int-spec.ts`. Skill `back-api-contract`.
