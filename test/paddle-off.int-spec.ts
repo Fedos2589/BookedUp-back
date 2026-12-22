@@ -31,6 +31,16 @@ describe('with Paddle off', () => {
     expect(res.body).toMatchObject({ state: 'exempt', staffLimit: null, plans: [], paddle: null });
   });
 
+  it('has nothing to check out', async () => {
+    const { cookie, business } = await signUpOwner(app);
+
+    await http()
+      .post(`/businesses/${business.id}/billing/checkout`)
+      .set('Cookie', cookie)
+      .send({ plan: 'PRO', interval: 'MONTH' })
+      .expect(503);
+  });
+
   it('has no client config', async () => {
     await http().get('/public/paddle').expect(404);
   });

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { conflictErrorSchema } from '../common/api-errors.js';
 import { BillingInterval, Plan, SubscriptionStatus } from '../generated/prisma/enums.js';
 
 // What Paddle.js needs in the browser: both are public.
@@ -37,3 +38,18 @@ export const billingSchema = z.object({
 });
 
 export type Billing = z.infer<typeof billingSchema>;
+
+// Which of the plans on sale.
+export const checkoutSchema = z.object({ plan: z.enum(Plan), interval: z.enum(BillingInterval) });
+
+export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+export const checkoutResultSchema = z.object({
+  transactionId: z.string().describe('Open with Paddle.Checkout.open({ transactionId })'),
+});
+
+export type CheckoutResult = z.infer<typeof checkoutResultSchema>;
+
+export const billingConflictSchema = conflictErrorSchema(['plan']);
+
+export type BillingConflict = z.infer<typeof billingConflictSchema>;

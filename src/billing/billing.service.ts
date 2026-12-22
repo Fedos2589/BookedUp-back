@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { type Access, billingAccess } from './access.js';
-import type { Billing, PaddleConfig } from './billing.schema.js';
+import type { Billing, BillingConflict, CheckoutInput, CheckoutResult, PaddleConfig } from './billing.schema.js';
+import { PAYMENT_PROVIDER, type PaymentProvider } from './payment-provider.js';
 import { PlanCatalog } from './plans.js';
 
 // Without Paddle there is nothing to pay with, so nobody is held back.
@@ -16,6 +17,7 @@ export class BillingService {
     private readonly prisma: PrismaService,
     private readonly plans: PlanCatalog,
     private readonly config: ConfigService<Env, true>,
+    @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
   ) {}
 
   /** What the business may do at `now`. */
@@ -51,6 +53,22 @@ export class BillingService {
       plans: this.plans.list(),
       paddle: this.paddleConfig(),
     };
+  }
+
+  /** A new subscription; one that is already live is changed, not bought again. */
+  async checkout(businessId: string, { plan, interval }: CheckoutInput): Promise<CheckoutResult> {
+    if (!this.plans.isOn()) throw new ServiceUnavailableException('Billing is off');
+    if (await this.liveSubscription(businessId)) {
+      const body: BillingConflict = {
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'conflict',
+        message: 'Already subscribed',
+        field: 'plan',
+      };
+      throw new ConflictException(body);
+    }
+    return this.payments.createCheckout({ businessId, priceId: this.plans.priceId(plan, interval) });
   }
 
   /** null when billing is off. */

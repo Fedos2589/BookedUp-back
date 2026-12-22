@@ -1,16 +1,28 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
+  ApiConflictResponse,
+  ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiOkResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { z } from 'zod';
 
-import { MemberOfBusiness } from '../business/business.policy.js';
-import { openApi } from '../common/api-errors.js';
-import { type Billing, billingSchema } from './billing.schema.js';
+import { MayInBusiness, MemberOfBusiness } from '../business/business.policy.js';
+import { openApi, validationErrorSchema } from '../common/api-errors.js';
+import {
+  type Billing,
+  billingConflictSchema,
+  billingSchema,
+  type CheckoutInput,
+  type CheckoutResult,
+  checkoutResultSchema,
+  checkoutSchema,
+} from './billing.schema.js';
 import { BillingService } from './billing.service.js';
 
 @ApiTags('billing')
@@ -29,5 +41,21 @@ export class BillingController {
   @ApiTooManyRequestsResponse({ description: 'Too many requests; try again later' })
   describe(@Param('businessId', { schema: z.uuid() }) businessId: string): Promise<Billing> {
     return this.billing.describe(businessId, new Date());
+  }
+
+  @Post('checkout')
+  @MayInBusiness('manageBilling')
+  @ApiCreatedResponse({ description: 'A Paddle transaction to pay', schema: openApi(checkoutResultSchema) })
+  @ApiBadRequestResponse({ description: 'No such plan or interval', schema: openApi(validationErrorSchema) })
+  @ApiUnauthorizedResponse({ description: 'No live session' })
+  @ApiForbiddenResponse({ description: 'Not the owner of this business, or no such business' })
+  @ApiConflictResponse({ description: 'Already subscribed', schema: openApi(billingConflictSchema) })
+  @ApiServiceUnavailableResponse({ description: 'Billing is off' })
+  @ApiTooManyRequestsResponse({ description: 'Too many requests; try again later' })
+  checkout(
+    @Param('businessId', { schema: z.uuid() }) businessId: string,
+    @Body({ schema: checkoutSchema }) body: CheckoutInput,
+  ): Promise<CheckoutResult> {
+    return this.billing.checkout(businessId, body);
   }
 }

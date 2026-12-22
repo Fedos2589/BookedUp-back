@@ -4,6 +4,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
 import type { Plan, SubscriptionStatus } from '../src/generated/prisma/enums.js';
+import { PAYMENT_PROVIDER, type PaymentProvider } from '../src/billing/payment-provider.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { memberOf, PADDLE_TEST_ENV, setPaddleEnv, signUpOwner, unsetPaddleEnv } from './helpers.js';
 import { createTestApp } from './test-app.js';
@@ -111,6 +112,55 @@ describe('GET /businesses/:businessId/billing', () => {
 
     await billingOf(business.id, master.cookie).expect(200);
     await billingOf(business.id, stranger.cookie).expect(403);
+  });
+});
+
+describe('POST /businesses/:businessId/billing/checkout', () => {
+  const spyOnCheckout = () =>
+    vi
+      .spyOn(app.get<PaymentProvider>(PAYMENT_PROVIDER), 'createCheckout')
+      .mockResolvedValue({ transactionId: 'txn_test' });
+  const checkout = (businessId: string, cookie: string, body: object = { plan: 'PRO', interval: 'MONTH' }) =>
+    http().post(`/businesses/${businessId}/billing/checkout`).set('Cookie', cookie).send(body);
+
+  afterEach(() => void vi.restoreAllMocks());
+
+  it('gives the owner a Paddle transaction for this business and the chosen price', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    const createCheckout = spyOnCheckout();
+
+    await checkout(business.id, cookie).expect(201).expect({ transactionId: 'txn_test' });
+
+    expect(createCheckout.mock.calls).toEqual([
+      [{ businessId: business.id, priceId: PADDLE_TEST_ENV.PADDLE_PRICE_PRO_MONTH }],
+    ]);
+  });
+
+  it('is for the owner only', async () => {
+    const { business } = await signUpOwner(app);
+    const admin = await memberOf(app, business.id, 'ADMIN');
+    const createCheckout = spyOnCheckout();
+
+    await checkout(business.id, admin.cookie).expect(403);
+
+    expect(createCheckout).not.toHaveBeenCalled();
+  });
+
+  it('refuses a second subscription', async () => {
+    const { cookie, business } = await signUpOwner(app);
+    await subscribe(business.id, 'STARTER', 'ACTIVE');
+    const createCheckout = spyOnCheckout();
+
+    const res = await checkout(business.id, cookie).expect(409);
+
+    expect(res.body).toMatchObject({ code: 'conflict', field: 'plan', message: 'Already subscribed' });
+    expect(createCheckout).not.toHaveBeenCalled();
+  });
+
+  it('refuses a plan that is not on sale', async () => {
+    const { cookie, business } = await signUpOwner(app);
+
+    await checkout(business.id, cookie, { plan: 'GOLD', interval: 'MONTH' }).expect(400);
   });
 });
 
