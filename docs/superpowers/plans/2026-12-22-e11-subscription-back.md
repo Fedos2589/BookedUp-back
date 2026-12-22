@@ -1,0 +1,278 @@
+# E11 BookedUp subscription — back — Implementation Plan
+
+> **For the executor (Sonnet):** one task = one fresh session (`/clear` between tasks). Work inline,
+> no subagents. Read only the files the task names, AGENTS.md and the skills it names. If the task
+> turns out bigger than described, stop and say so — it gets split, not pushed through. Tick the task's
+> box when its check passes, commit, don't push.
+
+**Goal:** an owner pays for Starter / Pro / Advanced through Paddle after a 14-day trial; without a live
+subscription the business takes no new bookings, but keeps everything it has.
+
+**Common plan:** [2026-11-25-e11-subscription.md](2026-11-25-e11-subscription.md) (provider choice, decisions).
+**Front:** `~/work/BookedUp-front/docs/plans/2026-12-22-e11-subscription-front.md` (tasks F1–F5, after B4–B7).
+
+**Branch:** `feat/e11-billing` from `main`, one PR, reviewed by Opus on its own diff.
+
+## Decisions (2026-12-22, the user's — don't re-ask)
+
+1. **Trial is BookedUp's, without a card:** 14 days from the business's creation. Paddle prices carry **no**
+   trial (B8 removes the 7-day trial created in the sandbox catalog). After the trial the owner subscribes and
+   pays at once.
+2. **Plans differ only by the number of active masters** (`Staff` with `archivedAt = null`): Starter 1, Pro 5,
+   Advanced unlimited. Trial and exempt: unlimited. Prices: USD 10/100, 40/400, 120/1200 (month/year) with
+   overrides GB, IE, AU, TH — already in the Paddle sandbox (IDs in B2's `.env.example`).
+3. **No live subscription → no new bookings anywhere**: cabinet (`create`, `walkIn`) and the public page.
+   Moving and cancelling existing bookings, schedule, clients, team — all keep working. Over-limit masters
+   after a downgrade stay; only adding (create or un-archive) is refused.
+4. **Businesses created before billing launches are free forever** (`billing_exempt = true`, set by the B1
+   migration for every existing row).
+
+## Planning decisions (Opus, 2026-12-22)
+
+- **Access rule** (one pure function, `src/billing/access.ts`):
+  exempt → `exempt`, books, no limit · a subscription in `ACTIVE`/`TRIALING` → `active`, books, plan limit ·
+  `PAST_DUE` → `pastDue`, books, plan limit (Paddle is retrying the card) · otherwise `now < trialEndsAt` →
+  `trial`, books, no limit · otherwise `expired`, doesn't book. `PAUSED`/`CANCELED` rows count as none.
+- **Checkout is created by the back** (`POST …/billing/checkout` → Paddle transaction with
+  `custom_data.businessId`); the front opens `Paddle.Checkout.open({ transactionId })`. The client never chooses
+  which business a payment is for, and only the owner can start one.
+- **Paddle off = gate off.** Without the `PADDLE_*` env vars every business books (local dev, and a production
+  deploy before the live account is verified). `PADDLE_ENVIRONMENT` is required whenever the key is set — never
+  defaulted.
+- **Webhooks are idempotent by order:** a subscription row keeps the `occurred_at` of the last event applied;
+  an event not newer than it is ignored (a repeat, or one that arrived late). No event table.
+- **Who:** `GET …/billing` — any member (the front shows the banner to everyone). Checkout, plan change,
+  portal — the new ability `manageBilling`, **owner only**.
+- **Errors:** `402` with `code: 'subscriptionRequired'` (a booking) or `code: 'staffLimit'` (a master over
+  the plan), schema in `src/common/api-errors.ts`, in Swagger on those routes.
+- `PaymentProvider` interface (as `Channel` in notifications); the only implementation is Paddle, through
+  `@paddle/paddle-node-sdk`.
+
+## Global constraints
+
+- `businessId` in every `where` of the new tables (AGENTS.md rule 1); every string in a zod request schema
+  has `.max()`.
+- Env through `ConfigService<Env, true>` only; new vars in `src/config/env.ts` **and** `.env.example`.
+- The API key and webhook secret never leave the back. The client token (`test_…`/`live_…`) is public by
+  design and goes to the front in `GET …/billing`.
+- Logs: `logger.warn({ err: error }, …)`.
+
+## Review focus
+
+1. A webhook for a subscription created from the Paddle dashboard (no `custom_data.businessId`) — 200, warn,
+   no row, not a 500 that Paddle retries forever.
+2. Two owners' tabs pressing «Subscribe» at once — the second checkout is refused (409) only once the first
+   subscription exists; two paid subscriptions are possible in the race. Accepted: the second can be cancelled
+   in the portal; note it in `docs/billing.md`.
+3. A downgrade Pro → Starter with 3 masters — nothing is archived, adding a 4th or un-archiving is 402.
+4. The trial boundary on the business's clock is irrelevant: `trialEndsAt` is an instant (UTC), compared with
+   `now`.
+5. An event for a price not in env (a test price made in the dashboard) — warn, ignored, 200.
+
+---
+
+## Tasks
+
+### - [ ] B1: data model and the access rule
+
+**Files:** `prisma/schema.prisma`, new migration `prisma/migrations/20261222120000_billing/migration.sql`
+(generated by `prisma migrate dev --create-only`, then edited), new `src/billing/access.ts`,
+`src/billing/access.spec.ts`, `test/schema.int-spec.ts` (if it lists tables/constraints). Skill `back-prisma`.
+
+- `Business`: `trialEndsAt DateTime @default(dbgenerated("now() + interval '14 days'")) @map("trial_ends_at")
+@db.Timestamptz(3)`, `billingExempt Boolean @default(false) @map("billing_exempt")`, relation
+  `subscriptions Subscription[]`.
+- Migration: add both columns; `UPDATE businesses SET billing_exempt = true, trial_ends_at = now();` (decision 4).
+- `enum Plan { STARTER PRO ADVANCED }`, `enum BillingInterval { MONTH YEAR }`,
+  `enum SubscriptionStatus { ACTIVE TRIALING PAST_DUE PAUSED CANCELED }` (`@@map` snake, as `member_role`).
+- `model Subscription` (`@@map("subscriptions")`): `id` uuidv7, `businessId` (FK, cascade, `@@index`),
+  `paddleSubscriptionId String @unique`, `paddleCustomerId String`, `status`, `plan`, `interval`,
+  `currentPeriodEndsAt DateTime?`, `cancelAt DateTime?` (Paddle's scheduled cancel), `eventAt DateTime`
+  (last applied event's `occurred_at`), `createdAt`, `updatedAt` — timestamptz(3) as the other models.
+- `access.ts`:
+  ```ts
+  export const STAFF_LIMIT: Record<Plan, number | null> = { STARTER: 1, PRO: 5, ADVANCED: null };
+  export type BillingState = 'exempt' | 'trial' | 'active' | 'pastDue' | 'expired';
+  export interface Access {
+    state: BillingState;
+    canBook: boolean;
+    staffLimit: number | null;
+  }
+  export function billingAccess(
+    business: { billingExempt: boolean; trialEndsAt: Date },
+    subscription: { status: SubscriptionStatus; plan: Plan } | null, // the live one, PAUSED/CANCELED passed as null by callers
+    now: Date,
+  ): Access;
+  ```
+  Rule as in «Planning decisions».
+- Unit tests: one per state; `PAST_DUE` keeps the plan limit; exempt wins over an expired trial; a
+  subscription wins over a running trial (limit is the plan's, not unlimited).
+
+**Check:** `npx prisma migrate dev` applies; `npm test -- access` green; `npm run typecheck && npm run lint`.
+Commit `feat(billing): subscriptions table, trial and the access rule`.
+
+### - [ ] B2: env, the provider and the billing module
+
+**Files:** `src/config/env.ts`, `src/config/env.spec.ts`, `.env.example`, new `src/billing/payment-provider.ts`,
+`src/billing/paddle.provider.ts`, `src/billing/plans.ts`, `src/billing/plans.spec.ts`,
+`src/billing/billing.module.ts`, `src/app.module.ts`, `package.json`. Skill `back-nest`.
+
+- `npm install @paddle/paddle-node-sdk`.
+- Env (all optional, **all ten go together** — one `.refine` like VAPID's):
+  `PADDLE_ENVIRONMENT: z.enum(['sandbox', 'production'])`, `PADDLE_API_KEY`, `PADDLE_CLIENT_TOKEN`,
+  `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_STARTER_MONTH`, `…_STARTER_YEAR`, `…_PRO_MONTH`, `…_PRO_YEAR`,
+  `…_ADVANCED_MONTH`, `…_ADVANCED_YEAR` (prices `z.string().regex(/^pri_[a-z\d]{26}$/)`).
+  Refine: `PADDLE_ENVIRONMENT=production` only with `NODE_ENV=production`.
+- `.env.example`: the block commented out, with the sandbox price IDs from
+  `~/.claude/projects/-Users-mac-work-BookedUp-back/memory/paddle-sandbox-catalog.md`, and where to get the key,
+  token and secret (`docs/billing.md`, B8).
+- `plans.ts`: `class PlanCatalog` (provider), built from env: `isOn(): boolean`,
+  `priceId(plan, interval): string`, `planOf(priceId): { plan; interval } | null`,
+  `list(): { plan; interval; priceId; staffLimit }[]`.
+- `payment-provider.ts`:
+  ```ts
+  export interface PaymentProvider {
+    createCheckout(input: { businessId: string; priceId: string; email: string }): Promise<{ transactionId: string }>;
+    changePlan(subscriptionId: string, priceId: string): Promise<void>; // prorated_immediately
+    portalUrl(customerId: string, subscriptionId: string): Promise<string>;
+    parseWebhook(rawBody: string, signature: string): Promise<SubscriptionEvent | null>; // null: not a subscription.* event
+  }
+  export interface SubscriptionEvent {
+    occurredAt: Date;
+    subscriptionId: string;
+    customerId: string;
+    businessId: string | null;
+    status: SubscriptionStatus;
+    priceId: string;
+    currentPeriodEndsAt: Date | null;
+    cancelAt: Date | null;
+  }
+  export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
+  ```
+- `paddle.provider.ts`: `PaddleProvider implements PaymentProvider` over the SDK (`transactions.create` with
+  `customData: { businessId }` and `items: [{ priceId, quantity: 1 }]`; `subscriptions.update` with
+  `prorationBillingMode: 'prorated_immediately'`; `customerPortalSessions.create`; `webhooks.unmarshal` —
+  throws on a bad signature). Paddle status strings → the enum; `scheduled_change.action === 'cancel'` →
+  `cancelAt`.
+- Unit tests: env — nine of ten set is an error; `production` with `NODE_ENV=development` is an error;
+  `plans.spec` — `planOf` round-trips every `priceId`, an unknown price is `null`.
+
+**Check:** `npm test -- env plans`, `npm run typecheck && npm run lint`, the app starts with and without the block.
+Commit `feat(billing): Paddle env, plan catalog and payment provider`.
+
+### - [ ] B3: the webhook
+
+**Files:** `src/main.ts`, `test/test-app.ts` (`{ rawBody: true }` in both `create…`), new
+`src/billing/paddle-webhook.controller.ts`, `src/billing/subscription-sync.service.ts`,
+`test/paddle-webhook.int-spec.ts`. Pattern: `src/notifications/telegram-webhook.controller.ts`. Skill
+`back-nest`.
+
+- `POST /paddle/webhook` — `@ApiExcludeController() @Public() @SkipThrottle()`, `@HttpCode(200)`,
+  header `paddle-signature`, body from `req.rawBody`. Paddle off → 404. Bad or missing signature → 401.
+- `SubscriptionSyncService.apply(event: SubscriptionEvent): Promise<void>`: `planOf(priceId)` null → warn,
+  return; `businessId` null or not a business → warn, return. Otherwise one statement:
+  insert, or update by `paddleSubscriptionId` **only where `eventAt < event.occurredAt`** (raw
+  `INSERT … ON CONFLICT (paddle_subscription_id) DO UPDATE … WHERE subscriptions.event_at < excluded.event_at`),
+  `businessId` in the row from the event, never changed on update.
+- Int tests sign bodies themselves: header `ts=<unix>;h1=<hex HMAC-SHA256(secret, "<ts>:<body>")>`, payloads
+  built by a helper in the spec (shape of Paddle's `subscription.created` / `subscription.updated`):
+  created → row with plan/interval/status; the same event twice → one row, unchanged `updatedAt`; an older
+  `updated` after a newer → ignored; `canceled` → status CANCELED; bad signature → 401; no `businessId` → 200,
+  no row; unknown price → 200, no row; `transaction.completed` → 200, nothing.
+
+**Check:** `npm run test:int -- paddle-webhook`, `npm run typecheck && npm run lint`.
+Commit `feat(billing): Paddle subscription webhook`.
+
+### - [ ] B4: `GET /businesses/:businessId/billing` and `manageBilling`
+
+**Files:** `src/business/roles.ts`, `src/business/roles.spec.ts`, `src/business/business.policy.ts`, new
+`src/billing/billing.service.ts`, `src/billing/billing.controller.ts`, `src/billing/billing.schema.ts`,
+`test/billing.int-spec.ts`. Skills `back-access`, `back-api-contract`.
+
+- Ability `manageBilling: (role) => role === 'OWNER'` + `BusinessPolicy.manageBilling`.
+- `BillingService.accessOf(businessId: string, now: Date): Promise<Access>` — reads the business and its
+  live subscription (`status in ACTIVE|TRIALING|PAST_DUE`, newest `eventAt`), calls `billingAccess`; Paddle off
+  → `{ state: 'exempt', canBook: true, staffLimit: null }` without a query.
+- Response (`@ApiOkResponse` with the DTO, `@ApiTags('billing')`):
+  `{ state, trialEndsAt, staffLimit, staffCount, subscription: { plan, interval, status, currentPeriodEndsAt, cancelAt } | null,
+ plans: { plan, interval, priceId, staffLimit }[], paddle: { environment, clientToken } | null }`.
+- `GET /public/paddle` → `{ environment, clientToken }`, Paddle off → 404 (for the front's `/pay`, the Paddle
+  default payment link, which has no business). Its own `@Public()` controller,
+  `src/billing/paddle-config.controller.ts` — not a `@Public()` method on `BillingController`, which would drop
+  `@MemberOfBusiness()` (AGENTS.md). Int test: 200 with the block set; 404 without.
+- Int tests: new business → `trial`, `trialEndsAt` ≈ created + 14 days; exempt row → `exempt`; trial in the past
+  → `expired`; an `ACTIVE` Pro row → `active`, `staffLimit: 5`; a `CANCELED` row with expired trial → `expired`;
+  a master of the business can read it; a stranger → 403.
+
+**Check:** `npm run test:int -- billing`, `npm test -- roles`, typecheck, lint.
+Commit `feat(billing): billing state endpoint and the manageBilling ability`.
+
+### - [ ] B5: checkout
+
+**Files:** `src/billing/billing.controller.ts`, `billing.service.ts`, `billing.schema.ts`,
+`test/billing.int-spec.ts` (the provider overridden with a fake recording calls). Skills `back-access`,
+`back-api-contract`.
+
+- `POST …/billing/checkout` `{ plan, interval }` → `201 { transactionId }`. `@MayInBusiness('manageBilling')`.
+  Paddle off → 503. A live subscription exists → 409 (`conflictErrorSchema(['plan'])`, «Already subscribed»).
+  The email is the owner's (`actor`).
+- Int tests: owner gets the fake's id and the fake saw this `businessId` and Pro-month's `priceId`; admin → 403;
+  with an `ACTIVE` row → 409; unknown plan → 400.
+
+**Check:** `npm run test:int -- billing`, typecheck, lint. Commit `feat(billing): start a Paddle checkout`.
+
+### - [ ] B6: plan change and the customer portal
+
+**Files:** the same three `src/billing/*` files, `test/billing.int-spec.ts`.
+
+- `PUT …/billing/plan` `{ plan, interval }` → `204`; no live subscription → 409; same plan and interval →
+  204 without calling the provider. The row is **not** written here — the webhook brings the change.
+- `POST …/billing/portal` → `201 { url }`; no subscription at all (any status) → 409.
+- Both `manageBilling`. Int tests with the fake: the provider got the subscription id and the new `priceId`;
+  admin → 403; 409 cases.
+
+**Check:** `npm run test:int -- billing`, typecheck, lint. Commit `feat(billing): change plan and open the Paddle portal`.
+
+### - [ ] B7: the gates
+
+**Files:** `src/common/api-errors.ts`, `src/appointments/appointments.service.ts` (`book`),
+`src/appointments/appointments.controller.ts` (402 in Swagger on `create`, `walkIn`),
+`src/public-booking/public-booking.service.ts` (`business`), `public-booking.schema.ts`,
+`public-booking.controller.ts` (402 on `book`), `src/staff/staff.service.ts`, `staff.controller.ts`,
+the modules that now import `BillingModule`, `test/billing-gates.int-spec.ts`. Skill `back-api-contract`.
+
+- `paymentRequiredErrorSchema` — `{ statusCode: 402, error: 'Payment Required', code: 'subscriptionRequired' | 'staffLimit', message }`.
+- `AppointmentsService.book`: before the transaction, `accessOf(businessId, now)`; `!canBook` → 402
+  `subscriptionRequired`. `move*` and cancel untouched.
+- Public business answer: `bookingOpen: boolean` (= `canBook`).
+- `StaffService.create` and `update` with `archived: false` on an archived row: in a transaction, lock the
+  business row (`SELECT 1 FROM businesses WHERE id = … FOR UPDATE`), count active staff, `>= staffLimit` → 402
+  `staffLimit`.
+- Int tests: expired → cabinet create, walk-in, public book are 402; move and cancel of an existing booking
+  still work; `bookingOpen: false`; Starter with 1 master → second create 402, un-archive 402, rename OK;
+  Advanced → no limit; trial → no limit.
+
+**Check:** `npm run test:int -- billing-gates appointments public-booking staff`, typecheck, lint.
+Commit `feat(billing): no new bookings without a subscription, masters by plan`.
+
+### - [ ] B8: Paddle settings and the doc (with the user, through the `paddle-sandbox` MCP)
+
+**Files:** new `docs/billing.md`, `AGENTS.md` (one line under «Что где»: `src/billing/` → `docs/billing.md`).
+No app code. Each Paddle write below is shown to the user before it is run.
+
+- Remove `trial_period` from the six sandbox prices (`prices.update`, `trial_period: null`).
+- Read and report `settings.checkoutPaymentMethods`, `settings.tax`, `settings.balanceCurrency`; change nothing.
+- Create a sandbox client token (`clientTokens.create`) → the user puts it in `.env` as `PADDLE_CLIENT_TOKEN`.
+- Default payment link → `https://bookedup.live/pay` (`settings.checkoutUrl.update`; front F1 serves that page).
+  `forbidden` → tell the user to grant `checkout_settings.write` or set it in Checkout > Checkout settings.
+- Notification destination for `subscription.*` to a tunnel URL `https://<tunnel>/api/paddle/webhook`
+  (`notificationSettings.create`); its secret → `PADDLE_WEBHOOK_SECRET`.
+- `docs/billing.md`: the env block; local testing (tunnel, the webhook simulator, test card `4242 4242 4242 4242`);
+  the access rule and the 402s; the double-subscription race (review focus 2); **go-live checklist** — live
+  catalog with the same prices, live client token and notification to `https://bookedup.live/api/paddle/webhook`,
+  live price IDs in the server's env, and if production ran without Paddle for a while:
+  `UPDATE businesses SET billing_exempt = true WHERE created_at < '<launch>'` to keep decision 4.
+
+**Check:** a sandbox checkout with the test card ends with a `subscriptions` row and `GET …/billing` →
+`active` (together with front F2). Commit `docs(billing): Paddle setup, local testing and go-live`.
+**After B8:** push, open the PR.
