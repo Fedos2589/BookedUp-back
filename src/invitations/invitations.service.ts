@@ -1,3 +1,4 @@
+import { termsAcceptance } from '../account/terms.js';
 import { toUser, userSelect } from '../account/user.schema.js';
 import { PasswordHasher } from '@nestjs/authentication';
 import { AuthorizationService } from '@nestjs/authorization';
@@ -160,7 +161,7 @@ export class InvitationsService {
   // That check is only for cost: the conditional update in join() still decides.
   async signUp(
     token: string,
-    { email, password, name, locale }: InvitationSignUpInput,
+    { email, password, name, locale, termsVersion }: InvitationSignUpInput,
   ): Promise<InvitationSignUpResult> {
     const tokenHash = hashRandomToken(token);
     const live = await this.prisma.invitation.count({ where: { tokenHash, ...pendingAt(new Date()) } });
@@ -169,7 +170,7 @@ export class InvitationsService {
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user
         .create({
-          data: { email, name, locale, passwordLogin: { create: { passwordHash } } },
+          data: { email, name, locale, ...termsAcceptance(termsVersion), passwordLogin: { create: { passwordHash } } },
           select: userSelect,
         })
         .catch((error: unknown) => {

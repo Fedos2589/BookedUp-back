@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { businessSchema, slugSchema } from '../business/business.schema.js';
 import { localeSchema } from '../account/locale.js';
+import { termsVersionSchema } from '../account/terms.js';
 import { userSchema } from '../account/user.schema.js';
 import { conflictErrorSchema } from '../common/api-errors.js';
 import { canonicalTimeZone } from '../common/time-zone.js';
@@ -16,6 +17,7 @@ export const signUpSchema = z.object({
   name: z.string().trim().min(1).max(100),
   // The language the visitor already uses; English when the front doesn't say.
   locale: localeSchema.default('en'),
+  termsVersion: termsVersionSchema,
   business: z.object({
     name: z.string().trim().min(1).max(100),
     slug: slugSchema,
