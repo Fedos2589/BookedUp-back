@@ -232,8 +232,17 @@ describe('POST /businesses/:businessId/billing/checkout', () => {
 });
 
 describe('GET /public/paddle', () => {
-  it('hands anyone what Paddle.js needs', async () => {
-    await http().get('/public/paddle').expect(200).expect({ environment: 'sandbox', clientToken: 'test_client_token' });
+  it('hands anyone what Paddle.js needs and the plans on sale', async () => {
+    const res = await http().get('/public/paddle').expect(200);
+
+    expect(res.body).toMatchObject({ environment: 'sandbox', clientToken: 'test_client_token' });
+    expect(res.body.plans).toHaveLength(6);
+    expect(res.body.plans).toContainEqual({
+      plan: 'PRO',
+      interval: 'MONTH',
+      priceId: PADDLE_TEST_ENV.PADDLE_PRICE_PRO_MONTH,
+      staffLimit: 5,
+    });
   });
 });
 

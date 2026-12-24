@@ -56,6 +56,8 @@ ID цен песочницы — в `.env.example`. У цен не должно 
 
 ## Как это работает
 
+- `GET /public/paddle` (без сессии, для `/pay` и цен на лендинге) отдаёт `environment`, `clientToken` и `plans`
+  с ID цен; при выключенной оплате — 404.
 - Checkout создаёт API (`POST /businesses/:businessId/billing/checkout`, только владелец) с подписанным
   `custom_data.businessId`; фронт открывает его через Paddle.js.
 - Строка `subscriptions` появляется и меняется только из webhook `POST /paddle/webhook` (снаружи —
