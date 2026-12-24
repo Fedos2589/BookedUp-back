@@ -64,7 +64,8 @@ ID цен песочницы — в `.env.example`. У цен не должно 
 1. Туннель до API: `cloudflared tunnel --url http://localhost:3000`.
 2. В песочнице: Developer tools → Notifications, назначение `https://<туннель>/paddle/webhook` на события
    `subscription.*`; его секрет — в `PADDLE_WEBHOOK_SECRET`. Адрес быстрого туннеля меняется при каждом запуске.
-3. Default payment link песочницы — `http://localhost:5173/pay` (страницу отдаёт фронт).
+3. Default payment link песочницы — `https://localhost:5173/pay` (страницу отдаёт фронт). `http` Paddle не
+   принимает, а dev-сервер фронта работает по `http`: в ссылке из Paddle поменяйте `https` на `http` руками.
 4. Тестовая карта `4242 4242 4242 4242`, любой будущий срок и CVC `100`.
 5. После оплаты `GET /businesses/:businessId/billing` отвечает `state: "active"`.
 
