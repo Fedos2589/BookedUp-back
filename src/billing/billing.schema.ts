@@ -11,6 +11,18 @@ export const paddleConfigSchema = z.object({
 
 export type PaddleConfig = z.infer<typeof paddleConfigSchema>;
 
+const planPriceSchema = z.object({
+  plan: z.enum(Plan),
+  interval: z.enum(BillingInterval),
+  priceId: z.string(),
+  staffLimit: z.number().nullable(),
+});
+
+// The pricing page has no session either: price ids are public too.
+export const publicPaddleConfigSchema = paddleConfigSchema.extend({ plans: z.array(planPriceSchema) });
+
+export type PublicPaddleConfig = z.infer<typeof publicPaddleConfigSchema>;
+
 export const billingSchema = z.object({
   state: z.enum(['exempt', 'trial', 'active', 'pastDue', 'expired']),
   trialEndsAt: z.iso.datetime(),
@@ -29,14 +41,7 @@ export const billingSchema = z.object({
   everSubscribed: z
     .boolean()
     .describe('Anything was ever bought, a PAUSED or CANCELED subscription included: the portal has something to show'),
-  plans: z.array(
-    z.object({
-      plan: z.enum(Plan),
-      interval: z.enum(BillingInterval),
-      priceId: z.string(),
-      staffLimit: z.number().nullable(),
-    }),
-  ),
+  plans: z.array(planPriceSchema),
   paddle: paddleConfigSchema.nullable().describe('null = billing is off'),
 });
 
