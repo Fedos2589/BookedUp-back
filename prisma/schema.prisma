@@ -95,16 +95,19 @@ model Location {
 /// later), each with only required columns; registration creates the user and at least
 /// one of them in one transaction.
 model User {
-  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   /// Always lowercase (a CHECK constraint enforces it), so uniqueness is case-insensitive.
-  email       String   @unique
-  name        String
+  email           String    @unique
+  name            String
   /// Interface language: `en` or `ru` (a CHECK constraint enforces the list, see src/account/locale.ts).
-  locale      String   @default("en")
+  locale          String    @default("en")
   /// The account's email channel for notifications (E9): its address is `email`.
-  notifyEmail Boolean  @default(true) @map("notify_email")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  notifyEmail     Boolean   @default(true) @map("notify_email")
+  /// The Terms version accepted at sign-up and when (E14); both null for accounts made before that.
+  termsVersion    String?   @map("terms_version")
+  termsAcceptedAt DateTime? @map("terms_accepted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   passwordLogin   PasswordLogin?
   memberships     Membership[]

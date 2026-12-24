@@ -49,6 +49,22 @@ describe('POST /auth/sign-up', () => {
     expect(membership?.role).toBe('OWNER');
   });
 
+  it('records the accepted terms version and when it was accepted', async () => {
+    const res = await signUp({ ...validBody(), termsVersion: '2026-12-22' }).expect(201);
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: res.body.user.id } });
+    expect(user.termsVersion).toBe('2026-12-22');
+    expect(user.termsAcceptedAt).toBeInstanceOf(Date);
+  });
+
+  // An installed PWA on the old front sends no version until its user updates.
+  it('signs up without a terms version, recording no acceptance', async () => {
+    const res = await signUp(validBody()).expect(201);
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: res.body.user.id } });
+    expect(user).toMatchObject({ termsVersion: null, termsAcceptedAt: null });
+  });
+
   it('stores a scrypt hash, never the password', async () => {
     const body = validBody();
     const res = await signUp(body).expect(201);

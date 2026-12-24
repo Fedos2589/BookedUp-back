@@ -1,6 +1,7 @@
 import { PasswordHasher } from '@nestjs/authentication';
 import { ConflictException, Injectable } from '@nestjs/common';
 
+import { termsAcceptance } from '../account/terms.js';
 import { toUser, userSelect } from '../account/user.schema.js';
 import { businessSelect } from '../business/business.schema.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -23,7 +24,7 @@ export class SignUpService {
   // One nested write, so one transaction: the user, their password, the business and the
   // OWNER membership exist together or not at all (the database refuses a business
   // without its owner anyway).
-  async signUp({ email, password, name, locale, business }: SignUpInput): Promise<SignUpResult> {
+  async signUp({ email, password, name, locale, termsVersion, business }: SignUpInput): Promise<SignUpResult> {
     const passwordHash = await this.hasher.hash(password);
 
     try {
@@ -32,6 +33,7 @@ export class SignUpService {
           email,
           name,
           locale,
+          ...termsAcceptance(termsVersion),
           passwordLogin: { create: { passwordHash } },
           memberships: { create: { role: 'OWNER', business: { create: business } } },
         },

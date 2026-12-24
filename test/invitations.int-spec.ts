@@ -436,6 +436,19 @@ describe('the invitation link', () => {
       ).toBeDefined();
     });
 
+    it('records the accepted terms version of the new account', async () => {
+      const { token } = await inviteAs('MASTER');
+
+      const res = await http()
+        .post(`${linkUrl(token)}/sign-up`)
+        .send({ ...newcomer(), termsVersion: '2026-12-22' })
+        .expect(201);
+
+      const user = await prisma.user.findUniqueOrThrow({ where: { id: res.body.user.id } });
+      expect(user.termsVersion).toBe('2026-12-22');
+      expect(user.termsAcceptedAt).toBeInstanceOf(Date);
+    });
+
     // One transaction: no account is left behind by a link that doesn't work.
     it('creates no account for a link that does not work', async () => {
       const input = newcomer();
