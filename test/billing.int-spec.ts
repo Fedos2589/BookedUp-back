@@ -335,12 +335,15 @@ describe('POST /businesses/:businessId/billing/portal', () => {
     http().post(`/businesses/${businessId}/billing/portal`).set('Cookie', cookie);
 
   // The payer types the email in the checkout and nobody checks it: the link must not sign anyone in.
-  it.each(['ACTIVE', 'CANCELED'] as const)("gives the portal's sign-in page on a subscription: %s", async (status) => {
-    const { cookie, business } = await signUpOwner(app);
-    await subscribe(prisma, business.id, 'PRO', status);
+  it.each(['ACTIVE', 'PAUSED', 'CANCELED'] as const)(
+    "gives the portal's sign-in page on a subscription: %s",
+    async (status) => {
+      const { cookie, business } = await signUpOwner(app);
+      await subscribe(prisma, business.id, 'PRO', status);
 
-    await portal(business.id, cookie).expect(201).expect({ url: PADDLE_TEST_ENV.PADDLE_PORTAL_URL });
-  });
+      await portal(business.id, cookie).expect(201).expect({ url: PADDLE_TEST_ENV.PADDLE_PORTAL_URL });
+    },
+  );
 
   it('has nothing to open before anything was bought', async () => {
     const { cookie, business } = await signUpOwner(app);

@@ -161,9 +161,14 @@ export class BillingService {
     });
   }
 
-  /** Any row, whatever its status: the portal still has its invoices, and a paused one can be resumed there. */
+  /** Any row, whatever its status: the portal still has its invoices. */
   private async everSubscribed(businessId: string): Promise<boolean> {
-    return (await this.prisma.subscription.findFirst({ where: { businessId }, select: { id: true } })) !== null;
+    return (
+      (await this.prisma.subscription.findFirst({
+        where: { businessId },
+        select: { id: true },
+      })) !== null
+    );
   }
 
   /**
