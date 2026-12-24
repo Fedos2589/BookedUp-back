@@ -26,6 +26,9 @@ export const billingSchema = z.object({
     })
     .nullable()
     .describe('The live subscription; null without one'),
+  everSubscribed: z
+    .boolean()
+    .describe('Anything was ever bought, a PAUSED or CANCELED subscription included: the portal has something to show'),
   plans: z.array(
     z.object({
       plan: z.enum(Plan),
