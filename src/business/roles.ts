@@ -22,6 +22,8 @@ const abilities = {
   seeAllBookings: (role: MemberRole) => manages[role].length > 0,
   // The business's settings: reminder times.
   manageSettings: (role: MemberRole) => manages[role].length > 0,
+  // The subscription: buying, changing the plan, the Paddle portal.
+  manageBilling: (role: MemberRole) => role === 'OWNER',
 } as const satisfies Record<string, (role: MemberRole) => boolean>;
 
 export type BusinessAbility = keyof typeof abilities;

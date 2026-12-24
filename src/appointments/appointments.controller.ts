@@ -7,6 +7,7 @@ import {
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
+  ApiPaymentRequiredResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
@@ -16,7 +17,7 @@ import { z } from 'zod';
 
 import type { AuthUser } from '../auth/auth-types.js';
 import { MemberOfBusiness } from '../business/business.policy.js';
-import { openApi, validationErrorSchema } from '../common/api-errors.js';
+import { openApi, paymentRequiredErrorSchema, validationErrorSchema } from '../common/api-errors.js';
 import { ApiIdempotencyKey, idempotencyKeyOf, retryAfterIfInProgress } from '../idempotency/idempotency-key.schema.js';
 import {
   type AppointmentDto,
@@ -38,6 +39,11 @@ import {
 import { AppointmentsService } from './appointments.service.js';
 
 const uuid = { schema: z.uuid() };
+
+const needsSubscription = {
+  description: 'No live subscription and the trial is over: no new bookings (code subscriptionRequired)',
+  schema: openApi(paymentRequiredErrorSchema),
+};
 
 // Bookings of the masters. Who may book whom follows the staff rules (StaffService.authorizeChangeOf):
 // one's own master always, others' as roles.ts allows.
@@ -61,6 +67,7 @@ export class AppointmentsController {
       "The time is not a free slot of the master (code notFree: not a slot at all, or taken) or the meeting has no seat left (code full); or the newClient cannot be made (code phoneTaken, with the holder's clientId, or notHolder)",
     schema: openApi(bookingConflictSchema),
   })
+  @ApiPaymentRequiredResponse(needsSubscription)
   @ApiIdempotencyKey()
   async create(
     @CurrentUser() actor: AuthUser,
@@ -88,6 +95,7 @@ export class AppointmentsController {
       "Not a meeting of the master at this time (code notFree), or the meeting has not started yet (code notStarted: book a seat instead); or the newClient cannot be made (code phoneTaken, with the holder's clientId, or notHolder)",
     schema: openApi(walkInConflictSchema),
   })
+  @ApiPaymentRequiredResponse(needsSubscription)
   @ApiIdempotencyKey()
   async walkIn(
     @CurrentUser() actor: AuthUser,

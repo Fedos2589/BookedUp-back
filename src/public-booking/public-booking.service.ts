@@ -13,6 +13,7 @@ import {
 } from '../appointments/appointments.service.js';
 import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { ClientsService } from '../clients/clients.service.js';
+import { BillingService } from '../billing/billing.service.js';
 import { newRandomToken, hashRandomToken } from '../common/random-token.js';
 import type { Env } from '../config/env.js';
 import type { Locale } from '../account/locale.js';
@@ -105,6 +106,7 @@ export class PublicBookingService {
     private readonly notifications: ClientNotificationsService,
     private readonly channels: ChannelRegistry,
     private readonly config: ConfigService<Env, true>,
+    private readonly billing: BillingService,
   ) {}
 
   private assertNotTooFar(timeZone: string, { startsAt }: MoveInput, now: Date): void {
@@ -138,6 +140,7 @@ export class PublicBookingService {
       },
     });
     if (!business) throw new NotFoundException();
+    const { canBook } = await this.billing.accessOf(business.id, new Date());
     return {
       name: business.name,
       slug,
@@ -149,6 +152,7 @@ export class PublicBookingService {
       masters: business.staff,
       maxDaysAhead: MAX_DAYS_AHEAD,
       clientSignIn: this.channels.isOn('TELEGRAM'), // the bot's token and username go together (env.ts)
+      bookingOpen: canBook,
     };
   }
 
@@ -209,6 +213,8 @@ export class PublicBookingService {
       : undefined;
     // A repeat is answered first: the slot its first request took is no longer free for the search below.
     const first = once && (await this.idempotency.replayOf<Booked>(businessId, once.key, once.body));
+    // Before the search: a closed business looks for no free master. The gate inside the booking stays.
+    if (!first) await this.billing.assertCanBook(businessId, now);
     if (!first && isTooFar(timeZone, input.startsAt, now)) throw tooFar();
     const masters = first ? [] : staffId ? [staffId] : await this.freeMasters(businessId, timeZone, input, now);
     const attempt = (master: string) =>

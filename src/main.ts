@@ -9,7 +9,9 @@ import { configureApp } from './app.setup.js';
 import type { Env } from './config/env.js';
 
 async function bootstrap() {
-  const app = configureApp(await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true }));
+  const app = configureApp(
+    await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true, rawBody: true }),
+  );
   app.useLogger(app.get(Logger));
   // useProcessExit: exit 0 after the hooks (by default Nest re-raises SIGTERM, so the exit code is 143) and the
   // pino buffers are flushed.

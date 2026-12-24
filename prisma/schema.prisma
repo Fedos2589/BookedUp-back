@@ -46,6 +46,10 @@ model Business {
   /// Telegram username without @, 5 to 32 of letters, digits and _, the first a letter, the last not _ (a CHECK
   /// constraint enforces it). Not derived from the phone. null = not given.
   telegram        String?
+  /// The end of BookedUp's own free trial (no card): 14 days from creation. The access rule is src/billing/access.ts.
+  trialEndsAt     DateTime @default(dbgenerated("(now() + '14 days'::interval)")) @map("trial_ends_at") @db.Timestamptz(3)
+  /// Free forever: every business created before billing was launched.
+  billingExempt   Boolean  @default(false) @map("billing_exempt")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -66,6 +70,7 @@ model Business {
   notificationEvents     NotificationEvent[]
   notificationDeliveries NotificationDelivery[]
   idempotencyKeys        IdempotencyKey[]
+  subscriptions          Subscription[]
 
   @@map("businesses")
 }
@@ -698,4 +703,52 @@ model NotificationDelivery {
 
   @@unique([eventId, channel, address, audience])
   @@map("notification_deliveries")
+}
+
+enum Plan {
+  STARTER
+  PRO
+  ADVANCED
+
+  @@map("plan")
+}
+
+enum BillingInterval {
+  MONTH
+  YEAR
+
+  @@map("billing_interval")
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  PAUSED
+  CANCELED
+
+  @@map("subscription_status")
+}
+
+/// A business's Paddle subscription, written only by Paddle's webhooks.
+model Subscription {
+  id                   String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  businessId           String             @map("business_id") @db.Uuid
+  paddleSubscriptionId String             @unique @map("paddle_subscription_id")
+  paddleCustomerId     String             @map("paddle_customer_id")
+  status               SubscriptionStatus
+  plan                 Plan
+  interval             BillingInterval
+  currentPeriodEndsAt  DateTime?          @map("current_period_ends_at") @db.Timestamptz(3)
+  /// When Paddle's scheduled cancel takes effect; null = none.
+  cancelAt             DateTime?          @map("cancel_at") @db.Timestamptz(3)
+  /// `occurred_at` of the last event applied, to Paddle's microseconds: an event not newer is ignored.
+  eventAt              DateTime           @map("event_at") @db.Timestamptz(6)
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+  @@map("subscriptions")
 }

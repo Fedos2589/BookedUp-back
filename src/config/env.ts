@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+const paddlePriceId = z
+  .string()
+  .regex(/^pri_[a-z\d]{26}$/)
+  .optional();
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -49,6 +54,20 @@ const envSchema = z
       .max(320)
       .regex(/^([^<>@\s][^<>]*<[^<>@\s]+@[^<>@\s]+>|[^<>@\s]+@[^<>@\s]+)$/)
       .optional(),
+    // Paddle (subscriptions): all eleven go together; without them billing is off and every business may book. The
+    // environment is never defaulted. The client token is public (the front gets it), the key and the secret are not.
+    PADDLE_ENVIRONMENT: z.enum(['sandbox', 'production']).optional(),
+    PADDLE_API_KEY: z.string().min(1).optional(),
+    PADDLE_CLIENT_TOKEN: z.string().min(1).optional(),
+    PADDLE_WEBHOOK_SECRET: z.string().min(1).optional(),
+    // The account's own portal page, where a customer signs in through a letter; the API does not give it.
+    PADDLE_PORTAL_URL: z.url({ protocol: /^https$/ }).optional(),
+    PADDLE_PRICE_STARTER_MONTH: paddlePriceId,
+    PADDLE_PRICE_STARTER_YEAR: paddlePriceId,
+    PADDLE_PRICE_PRO_MONTH: paddlePriceId,
+    PADDLE_PRICE_PRO_YEAR: paddlePriceId,
+    PADDLE_PRICE_ADVANCED_MONTH: paddlePriceId,
+    PADDLE_PRICE_ADVANCED_YEAR: paddlePriceId,
   })
   .refine((env) => env.SESSION_COOKIE_SECURE || env.NODE_ENV !== 'production', {
     path: ['SESSION_COOKIE_SECURE'],
@@ -70,6 +89,27 @@ const envSchema = z
   .refine((env) => (env.RESEND_API_KEY === undefined) === (env.MAIL_FROM === undefined), {
     path: ['RESEND_API_KEY'],
     message: 'RESEND_API_KEY and MAIL_FROM go together',
+  })
+  .refine(
+    (env) => {
+      const paddle = Object.entries(env).filter(([key]) => key.startsWith('PADDLE_'));
+      return (
+        paddle.every(([, value]) => value === undefined) || paddle.filter(([, v]) => v !== undefined).length === 11
+      );
+    },
+    { path: ['PADDLE_API_KEY'], message: 'the eleven PADDLE_* variables go together' },
+  )
+  // One id under two plans would sell one of them and limit the business as the other (PlanCatalog.planOf).
+  .refine(
+    (env) => {
+      const prices = Object.entries(env).flatMap(([key, v]) => (key.startsWith('PADDLE_PRICE_') && v ? [v] : []));
+      return new Set(prices).size === prices.length;
+    },
+    { path: ['PADDLE_PRICE_STARTER_MONTH'], message: 'the PADDLE_PRICE_* price ids must differ' },
+  )
+  .refine((env) => env.PADDLE_ENVIRONMENT !== 'production' || env.NODE_ENV === 'production', {
+    path: ['PADDLE_ENVIRONMENT'],
+    message: 'production only with NODE_ENV=production',
   })
   // Without it the webhook refuses every update: links would be handed out and no chat ever connected.
   .refine(

@@ -4,7 +4,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
 import type { PrismaClient } from '../src/generated/prisma/client.js';
-import type { MemberRole } from '../src/generated/prisma/enums.js';
+import type { MemberRole, Plan, SubscriptionStatus } from '../src/generated/prisma/enums.js';
 import { ClientCookies } from '../src/client-session/client-cookies.js';
 import { ClientSessionsService } from '../src/client-session/client-sessions.service.js';
 import { hashRandomToken, newRandomToken } from '../src/common/random-token.js';
@@ -178,3 +178,44 @@ export const nextWeekday = (weekday: number, now = new Date()): string => {
 };
 export const nextMonday = (now = new Date()) => nextWeekday(1, now);
 export const nextTuesday = (now = new Date()) => nextWeekday(2, now);
+
+// Billing on: a whole PADDLE_* block of made-up ids. Set in beforeAll, before createTestApp (the env is read on
+// import, once per file); without it the app under test has Paddle off.
+export const PADDLE_TEST_ENV = {
+  PADDLE_ENVIRONMENT: 'sandbox',
+  PADDLE_API_KEY: 'test-api-key',
+  PADDLE_CLIENT_TOKEN: 'test_client_token',
+  PADDLE_WEBHOOK_SECRET: 'paddle-secret-for-tests',
+  PADDLE_PORTAL_URL: 'https://portal.test/cpl_test',
+  PADDLE_PRICE_STARTER_MONTH: `pri_${'a'.repeat(25)}1`,
+  PADDLE_PRICE_STARTER_YEAR: `pri_${'a'.repeat(25)}2`,
+  PADDLE_PRICE_PRO_MONTH: `pri_${'a'.repeat(25)}3`,
+  PADDLE_PRICE_PRO_YEAR: `pri_${'a'.repeat(25)}4`,
+  PADDLE_PRICE_ADVANCED_MONTH: `pri_${'a'.repeat(25)}5`,
+  PADDLE_PRICE_ADVANCED_YEAR: `pri_${'a'.repeat(25)}6`,
+} as const;
+
+export const setPaddleEnv = () => void Object.assign(process.env, PADDLE_TEST_ENV);
+
+export const unsetPaddleEnv = () => {
+  for (const key of Object.keys(PADDLE_TEST_ENV)) delete process.env[key];
+};
+
+export const DAY = 86_400_000;
+
+export const endTrial = (prisma: PrismaClient, businessId: string) =>
+  prisma.business.update({ where: { id: businessId }, data: { trialEndsAt: new Date(Date.now() - DAY) } });
+
+// A subscription as the webhook would have written it.
+export const subscribe = (prisma: PrismaClient, businessId: string, plan: Plan, status: SubscriptionStatus) =>
+  prisma.subscription.create({
+    data: {
+      businessId,
+      paddleSubscriptionId: `sub_${randomUUID()}`,
+      paddleCustomerId: 'ctm_test',
+      plan,
+      interval: 'MONTH',
+      status,
+      eventAt: new Date(),
+    },
+  });

@@ -19,6 +19,12 @@ describe('what each role may do in a business', () => {
     expect(roleCan('MASTER', 'manageSettings')).toBe(false);
   });
 
+  it('lets only the owner manage the billing', () => {
+    expect(roleCan('OWNER', 'manageBilling')).toBe(true);
+    expect(roleCan('ADMIN', 'manageBilling')).toBe(false);
+    expect(roleCan('MASTER', 'manageBilling')).toBe(false);
+  });
+
   // Invite, change the role of, remove.
   it('lets the owner manage admins and masters, and admins only masters', () => {
     expect(roleManages('OWNER', 'ADMIN')).toBe(true);

@@ -45,6 +45,7 @@
     "@nestjs/swagger": "^12.1.1",
     "@nestjs/terminus": "^12.2.0",
     "@nestjs/throttler": "^6.7.1",
+    "@paddle/paddle-node-sdk": "^3.13.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "bullmq": "^6.7.2",

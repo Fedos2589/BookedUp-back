@@ -7,6 +7,7 @@ import {
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
+  ApiPaymentRequiredResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
@@ -15,7 +16,7 @@ import { z } from 'zod';
 
 import type { AuthUser } from '../auth/auth-types.js';
 import { MayInBusiness, MemberOfBusiness } from '../business/business.policy.js';
-import { openApi, validationErrorSchema } from '../common/api-errors.js';
+import { openApi, paymentRequiredErrorSchema, validationErrorSchema } from '../common/api-errors.js';
 import {
   type CreateStaffInput,
   createStaffSchema,
@@ -26,6 +27,11 @@ import {
   updateStaffSchema,
 } from './staff.schema.js';
 import { StaffService } from './staff.service.js';
+
+const planIsFull = {
+  description: 'The plan has no room for one more master (code staffLimit)',
+  schema: openApi(paymentRequiredErrorSchema),
+};
 
 // Who takes clients in a business. Every member sees the team; the owner and admins change it,
 // each only the schedules roles.ts lets them (an admin: masters', ones without an account, their own).
@@ -54,6 +60,7 @@ export class StaffController {
     schema: openApi(validationErrorSchema),
   })
   @ApiConflictResponse({ description: 'This member already has a schedule', schema: openApi(staffConflictSchema) })
+  @ApiPaymentRequiredResponse(planIsFull)
   create(
     @CurrentUser() actor: AuthUser,
     @Param('businessId', { schema: z.uuid() }) businessId: string,
@@ -67,6 +74,7 @@ export class StaffController {
   @ApiOkResponse({ description: 'Renamed, archived or brought back', schema: openApi(staffSchema) })
   @ApiBadRequestResponse({ description: 'A field is invalid', schema: openApi(validationErrorSchema) })
   @ApiNotFoundResponse({ description: 'No such staff in this business' })
+  @ApiPaymentRequiredResponse(planIsFull)
   update(
     @CurrentUser() actor: AuthUser,
     @Param('businessId', { schema: z.uuid() }) businessId: string,
