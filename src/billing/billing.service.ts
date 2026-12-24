@@ -76,9 +76,10 @@ export class BillingService {
 
   /** The billing page: the access, what is bought and what is on sale. */
   async describe(businessId: string, now: Date): Promise<Billing> {
-    const [business, subscription, staffCount] = await Promise.all([
+    const [business, subscription, everSubscribed, staffCount] = await Promise.all([
       this.businessOf(businessId),
       this.liveSubscription(businessId, now),
+      this.everSubscribed(businessId),
       this.prisma.staff.count({ where: { businessId, archivedAt: null } }),
     ]);
     const { state, staffLimit } = this.plans.isOn() ? billingAccess(business, subscription, now) : BILLING_OFF;
@@ -94,6 +95,7 @@ export class BillingService {
         currentPeriodEndsAt: subscription.currentPeriodEndsAt?.toISOString() ?? null,
         cancelAt: subscription.cancelAt?.toISOString() ?? null,
       },
+      everSubscribed,
       plans: this.plans.list(),
       paddle: this.paddleConfig(),
     };
@@ -129,7 +131,7 @@ export class BillingService {
   async portal(businessId: string): Promise<PortalResult> {
     const url = this.config.get('PADDLE_PORTAL_URL', { infer: true });
     if (!url) throw new ServiceUnavailableException('Billing is off');
-    if (!(await this.prisma.subscription.findFirst({ where: { businessId } }))) throw conflict('No subscription');
+    if (!(await this.everSubscribed(businessId))) throw conflict('No subscription');
     return { url };
   }
 
@@ -157,6 +159,11 @@ export class BillingService {
       where: { id: businessId },
       select: { billingExempt: true, trialEndsAt: true },
     });
+  }
+
+  /** Any row, whatever its status: the portal still has its invoices, and a paused one can be resumed there. */
+  private async everSubscribed(businessId: string): Promise<boolean> {
+    return (await this.prisma.subscription.findFirst({ where: { businessId }, select: { id: true } })) !== null;
   }
 
   /**

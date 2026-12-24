@@ -53,6 +53,7 @@ describe('GET /businesses/:businessId/billing', () => {
       staffLimit: null,
       staffCount: 1,
       subscription: null,
+      everSubscribed: false,
       paddle: { environment: 'sandbox', clientToken: 'test_client_token' },
     });
     expect(res.body.plans).toHaveLength(6);
@@ -82,6 +83,7 @@ describe('GET /businesses/:businessId/billing', () => {
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
       state: 'expired',
       subscription: null,
+      everSubscribed: true,
     });
   });
 
@@ -139,6 +141,7 @@ describe('GET /businesses/:businessId/billing', () => {
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
       state: 'expired',
       subscription: null,
+      everSubscribed: true,
     });
   });
 
