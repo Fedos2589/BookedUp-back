@@ -33,6 +33,7 @@ The same bot also confirms a client's phone when they sign in on the booking pag
 1. In Resend add and verify the sending domain (the DNS records Resend shows: SPF, DKIM).
 2. Set `RESEND_API_KEY` and `MAIL_FROM` (`BookedUp <no-reply@your-domain>`) — together. In production an unset
    pair is not replaced by the log: the channel is simply off.
+3. The team gets email only at a confirmed address (`users.email_verified_at`); an unconfirmed one is skipped silently.
 
 ## WhatsApp (Cloud API)
 

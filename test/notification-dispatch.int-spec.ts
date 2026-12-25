@@ -68,6 +68,11 @@ const setUp = async () => {
       .map((d) => `${d.channel} ${d.audience} ${d.locale} ${d.address}`)
       .sort();
   const emailOf = async (userId: string) => (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email;
+  // The team gets email only at a confirmed address.
+  await prisma.user.updateMany({
+    where: { memberships: { some: { businessId } } },
+    data: { emailVerifiedAt: new Date() },
+  });
   const ownerId = (await prisma.membership.findFirstOrThrow({ where: { businessId, role: 'OWNER' } })).userId;
   return { businessId, master, ownerId, book, bookedEvent, deliveries, emailOf };
 };
@@ -99,6 +104,20 @@ describe('events into deliveries', () => {
       ].sort(),
     );
     expect(await prisma.notificationEvent.count({ where: { businessId: t.businessId, processedAt: null } })).toBe(0);
+  });
+
+  it('no email to a member whose address is not confirmed', async () => {
+    const t = await setUp();
+    await prisma.user.update({ where: { id: t.master.userId }, data: { emailVerifiedAt: null } });
+    const address = randomUUID();
+    await prisma.userChannel.create({ data: { userId: t.master.userId, kind: 'TELEGRAM', address } });
+    await t.bookedEvent(await t.book(await createClient(prisma, t.businessId, phone())));
+
+    await drain();
+
+    expect(await t.deliveries()).toEqual(
+      [`LOG staff en ${await t.emailOf(t.ownerId)}`, `LOG staff en ${address}`].sort(),
+    );
   });
 
   it('adds nothing the second time', async () => {
