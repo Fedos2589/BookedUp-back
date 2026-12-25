@@ -25,15 +25,15 @@ export class EmailVerificationByMail extends EmailVerificationHandler {
     registry.registerHandler('emailVerification', this);
   }
 
+  // Throws whenever no letter left, so a resend is not answered «sent»; sign-up only logs it (PendingLetters).
   async send({ userId, email, url }: EmailVerificationLink): Promise<void> {
     if (this.mailer.isOn()) {
       const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { locale: true } });
       const locale = localeSchema.catch('en').parse(user?.locale);
       const result = await this.mailer.send({ to: email, ...emailVerificationMail(locale, url) });
-      // `unreachable` and `unknown` are not errors, but nobody would learn why the letter didn't come.
-      if (result !== 'sent') this.logger.warn({ result }, 'The confirmation letter may not have arrived');
+      if (result !== 'sent') throw new Error(`The confirmation letter may not have arrived: ${result}`);
     } else if (this.config.get('NODE_ENV', { infer: true }) === 'production') {
-      this.logger.warn('email is off: confirmation letter not sent');
+      throw new Error('Email is off: confirmation letter not sent');
     } else {
       this.logger.log({ link: url }, 'email confirmation link');
     }

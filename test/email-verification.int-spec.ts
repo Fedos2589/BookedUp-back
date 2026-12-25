@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { MockInstance } from 'vitest';
 import request from 'supertest';
@@ -73,10 +73,15 @@ describe('the letter at sign-up', () => {
 
   it('sign-up answers 201 when the letter fails', async () => {
     send.mockRejectedValueOnce(new Error('Email: no answer'));
+    const warn = vi.spyOn(Logger.prototype, 'warn');
 
     const email = await signUp();
 
-    await letterTo(email);
+    const { id } = await userOf(email);
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ userId: id }), 'The confirmation letter failed'),
+    );
+    warn.mockRestore();
   });
 });
 
@@ -173,6 +178,13 @@ describe('POST /me/email/verification', () => {
   it('a failed resend is an error, not 204', async () => {
     const { cookie } = await signedUp();
     send.mockRejectedValueOnce(new Error('Email: no answer'));
+
+    await resend(cookie).expect(500);
+  });
+
+  it.each(['unreachable', 'unknown'] as const)('a resend that comes back %s is an error, not 204', async (result) => {
+    const { cookie } = await signedUp();
+    send.mockResolvedValueOnce(result);
 
     await resend(cookie).expect(500);
   });
