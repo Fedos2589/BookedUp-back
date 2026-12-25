@@ -100,7 +100,7 @@ address'` (204, писем не прибавилось); `'a failed resend is an
 **Проверка:** `npm run test:int -- email-verification session sign-up locale`, `typecheck`, `lint`, `format:check`.
 **Коммит:** `feat(account): ask to confirm the email, resend the link`.
 
-### - [ ] B3. Смена email
+### - [x] B3. Смена email
 
 **Файлы:** `src/account/account.schema.ts`, `account.service.ts`, `me.controller.ts`, новый
 `src/account/email-changed-mail.ts`, `test/email-verification.int-spec.ts`.
