@@ -46,7 +46,7 @@
 
 ## Задачи
 
-### - [ ] B1. Колонка, письмо при регистрации, подтверждение по ссылке
+### - [x] B1. Колонка, письмо при регистрации, подтверждение по ссылке
 
 **Файлы:** `prisma/schema.prisma`, новая миграция `…_email_verified_at`, новые `src/auth/email-verification.handler.ts`,
 `email-verification-mail.ts`, `email-verification.controller.ts`, `email-verification.schema.ts`,
@@ -83,7 +83,7 @@
 в worktree без `.env`), `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check`.
 **Коммит:** `feat(auth): a confirmation link at sign-up`.
 
-### - [ ] B2. `confirmEmail` в `GET /me` и повторная отправка
+### - [x] B2. `confirmEmail` в `GET /me` и повторная отправка
 
 **Файлы:** `src/account/account.schema.ts`, `account.service.ts`, `me.controller.ts`, `account.module.ts`,
 `test/email-verification.int-spec.ts`, точные ожидания `GET /me` в других int-spec.

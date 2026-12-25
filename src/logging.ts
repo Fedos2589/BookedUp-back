@@ -31,6 +31,8 @@ function serializeRequest(req: Parameters<typeof stdSerializers.req>[0]): Serial
   const logged = stdSerializers.req(req);
   logged.url = logged.url.replace(TOKEN_IN_PATH, '/$1/[redacted]');
   logged.headers = Object.fromEntries(Object.entries(logged.headers).filter(([name]) => LOGGED_HEADERS.has(name)));
+  // The page of an emailed link (password reset, email confirmation) has its token in the query.
+  logged.headers.referer &&= logged.headers.referer.replace(/\?.*$/, '');
   return logged;
 }
 

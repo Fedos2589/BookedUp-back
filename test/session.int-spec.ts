@@ -45,6 +45,7 @@ describe('sessions', () => {
       .expect({
         user: { id: res.body.user.id, email: body.email, name: 'Lena', locale: 'en' },
         businesses: [{ ...res.body.business, role: 'OWNER' }],
+        confirmEmail: true,
       });
   });
 
@@ -62,6 +63,7 @@ describe('sessions', () => {
     expect(res.body).toEqual({
       user: created.body.user,
       businesses: [{ ...created.body.business, role: 'OWNER' }],
+      confirmEmail: true,
     });
     await me(sessionCookie(res)).expect(200);
   });
