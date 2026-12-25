@@ -357,6 +357,7 @@ export class DispatcherService {
                 id: true,
                 email: true,
                 locale: true,
+                emailVerifiedAt: true,
                 notifyEmail: true,
                 channels: { select: { kind: true, address: true } },
               },
@@ -388,7 +389,8 @@ export class DispatcherService {
       notifyAllOnline,
       email: user.email,
       locale: localeOf(user.locale),
-      notifyEmail: user.notifyEmail,
+      // Nothing goes to an address nobody has confirmed: it may be someone else's.
+      notifyEmail: user.notifyEmail && user.emailVerifiedAt !== null,
       channels: user.channels,
     }));
     return {

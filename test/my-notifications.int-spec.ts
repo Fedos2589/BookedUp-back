@@ -222,6 +222,11 @@ describe('my channels', () => {
     const owner = await signUpOwner(app);
     const businessId = owner.business.id;
     const master = await memberOf(app, businessId, 'MASTER');
+    // The team gets email only at a confirmed address.
+    await prisma.user.updateMany({
+      where: { memberships: { some: { businessId } } },
+      data: { emailVerifiedAt: new Date() },
+    });
     const staff = await prisma.staff.create({ data: { businessId, name: 'Anna', userId: master.userId } });
     const sub = subscription();
     const telegram = randomUUID();

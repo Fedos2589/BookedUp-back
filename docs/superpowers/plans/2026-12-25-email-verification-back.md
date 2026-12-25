@@ -127,7 +127,7 @@ address'` (204, писем не прибавилось); `'a failed resend is an
 **Проверка:** `npm run test:int -- email-verification session`, `typecheck`, `lint`, `format:check`.
 **Коммит:** `feat(account): change the email`.
 
-### - [ ] B4. Уведомления только на подтверждённый адрес
+### - [x] B4. Уведомления только на подтверждённый адрес
 
 **Отдельный PR; не мержить, пока фронт не выложен** (раздел «Выкладка»).
 
