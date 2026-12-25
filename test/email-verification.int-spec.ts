@@ -1,11 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { MockInstance } from 'vitest';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
 import { Mailer } from '../src/mail/mailer.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { ownerInput, signUpOwner } from './helpers.js';
+import { ownerInput, sessionCookie, signUpOwner } from './helpers.js';
 import { createTestApp } from './test-app.js';
 
 let app: INestApplication<App>;
@@ -96,5 +97,87 @@ describe('POST /auth/email-verification/confirm', () => {
 
   it('a malformed token is a 400', async () => {
     await confirm('short').expect(400);
+  });
+});
+
+// A new account, signed in, its sign-up letter already in the mock.
+const signedUp = async () => {
+  const body = ownerInput();
+  const res = await http().post('/auth/sign-up').send(body).expect(201);
+  await letterTo(body.email);
+  return { ...body, cookie: sessionCookie(res)! };
+};
+
+const confirmEmailOf = async (cookie: string) =>
+  ((await http().get('/me').set('Cookie', cookie).expect(200)).body as { confirmEmail: boolean }).confirmEmail;
+
+const confirmFromLetter = (text: string) =>
+  http()
+    .post('/auth/email-verification/confirm')
+    .send({ token: tokenIn(text) })
+    .expect(204);
+
+describe('GET /me', () => {
+  it('asks to confirm until confirmed', async () => {
+    const { cookie, email } = await signedUp();
+    const before = await confirmEmailOf(cookie);
+
+    await confirmFromLetter((await letterTo(email)).text);
+
+    expect(before).toBe(true);
+    expect(await confirmEmailOf(cookie)).toBe(false);
+  });
+
+  it('never asks in production without mail', async () => {
+    const { cookie } = await signedUp();
+    const config = app.get(ConfigService);
+    const get = config.get.bind(config);
+    const spy = vi
+      .spyOn(config, 'get')
+      .mockImplementation((key: string, options?: object) =>
+        key === 'NODE_ENV' ? 'production' : get(key, options as never),
+      );
+    vi.spyOn(app.get(Mailer), 'isOn').mockReturnValueOnce(false);
+
+    const asked = await confirmEmailOf(cookie);
+
+    spy.mockRestore();
+    expect(asked).toBe(false);
+  });
+});
+
+describe('POST /me/email/verification', () => {
+  const resend = (cookie?: string) => {
+    const req = http().post('/me/email/verification');
+    return cookie ? req.set('Cookie', cookie) : req;
+  };
+
+  it('resends the link', async () => {
+    const { cookie, email } = await signedUp();
+
+    await resend(cookie).expect(204);
+
+    expect(lettersTo(email)).toHaveLength(2);
+    await confirmFromLetter(lettersTo(email)[1]![0].text);
+  });
+
+  it('sends nothing to a confirmed address', async () => {
+    const { cookie, email } = await signedUp();
+    await confirmFromLetter((await letterTo(email)).text);
+
+    await resend(cookie).expect(204);
+
+    expect(lettersTo(email)).toHaveLength(1);
+  });
+
+  it('a failed resend is an error, not 204', async () => {
+    const { cookie } = await signedUp();
+    send.mockRejectedValueOnce(new Error('Email: no answer'));
+
+    await resend(cookie).expect(500);
+  });
+
+  it('is a 401 without a session', async () => {
+    await resend().expect(401);
   });
 });
