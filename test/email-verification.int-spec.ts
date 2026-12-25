@@ -4,6 +4,7 @@ import type { MockInstance } from 'vitest';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
+import { PendingLetters } from '../src/account/pending-letters.js';
 import { Mailer } from '../src/mail/mailer.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { ownerInput, sessionCookie, signUpOwner } from './helpers.js';
@@ -191,5 +192,111 @@ describe('POST /me/email/verification', () => {
 
   it('is a 401 without a session', async () => {
     await resend().expect(401);
+  });
+});
+
+describe('PUT /me/email', () => {
+  const change = (cookie: string, email: string, password: string) =>
+    http().put('/me/email').set('Cookie', cookie).send({ email, password });
+
+  const signIn = (email: string, password: string) => http().post('/auth/sign-in').send({ email, password });
+
+  // Letters are not awaited by the answer: wait for them all before saying one was not sent.
+  const lettersSent = () => app.get(PendingLetters).onModuleDestroy();
+
+  const confirmed = async () => {
+    const account = await signedUp();
+    await confirmFromLetter((await letterTo(account.email)).text);
+    return account;
+  };
+
+  const newEmail = () => ownerInput().email;
+
+  it('changes the address, unverifies it and mails the new one', async () => {
+    const { cookie, email, password } = await confirmed();
+    const next = newEmail();
+
+    await change(cookie, next, password).expect(204);
+
+    expect((await letterTo(next)).text).toContain('/verify-email?token=');
+    expect((await userOf(next)).emailVerifiedAt).toBeNull();
+    await signIn(next, password).expect(200);
+    await signIn(email, password).expect(401);
+  });
+
+  it('the link sent to the old address verifies nothing', async () => {
+    const { cookie, email, password } = await signedUp();
+    const token = tokenIn((await letterTo(email)).text);
+    const next = newEmail();
+
+    await change(cookie, next, password).expect(204);
+    await http().post('/auth/email-verification/confirm').send({ token }).expect(404);
+
+    expect((await userOf(next)).emailVerifiedAt).toBeNull();
+  });
+
+  it('a wrong password changes nothing', async () => {
+    const { cookie, email } = await signedUp();
+
+    const res = await change(cookie, newEmail(), 'not the password').expect(409);
+
+    expect(res.body).toMatchObject({ code: 'conflict', field: 'password' });
+    expect(await userOf(email)).toBeTruthy();
+  });
+
+  it('a taken address is 409', async () => {
+    const taken = await signedUp();
+    const { cookie, email, password } = await signedUp();
+
+    const res = await change(cookie, `  ${taken.email.toUpperCase()} `, password).expect(409);
+
+    expect(res.body).toMatchObject({ code: 'conflict', field: 'email' });
+    expect(await userOf(email)).toBeTruthy();
+  });
+
+  it('the same address changes nothing', async () => {
+    const { cookie, email, password } = await confirmed();
+
+    await change(cookie, email.toUpperCase(), password).expect(204);
+    await lettersSent();
+
+    expect((await userOf(email)).emailVerifiedAt).not.toBeNull();
+    expect(lettersTo(email)).toHaveLength(1);
+  });
+
+  it('tells the old address when it was confirmed', async () => {
+    const { cookie, email, password } = await confirmed();
+    const next = newEmail();
+
+    await change(cookie, next, password).expect(204);
+    await lettersSent();
+
+    const notice = lettersTo(email)[1]![0];
+    expect(notice.text).toContain('support@bookedup.live');
+    expect(notice.text).not.toContain(next);
+  });
+
+  it('does not write to an old address that was never confirmed', async () => {
+    const { cookie, email, password } = await signedUp();
+
+    await change(cookie, newEmail(), password).expect(204);
+    await lettersSent();
+
+    expect(lettersTo(email)).toHaveLength(1);
+  });
+
+  it('a failed letter does not undo the change', async () => {
+    const { cookie, password } = await confirmed();
+    const next = newEmail();
+    send.mockRejectedValueOnce(new Error('Email: no answer')).mockRejectedValueOnce(new Error('Email: no answer'));
+
+    await change(cookie, next, password).expect(204);
+    await lettersSent();
+
+    expect(await userOf(next)).toBeTruthy();
+  });
+
+  it('is a 401 without a session', async () => {
+    await http().put('/me/email').send({ email: newEmail(), password: 'whatever' }).expect(401);
   });
 });

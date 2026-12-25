@@ -1,14 +1,17 @@
-import { EmailVerificationService } from '@nestjs/authentication';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { EmailVerificationService, PasswordHasher } from '@nestjs/authentication';
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { businessSelect } from '../business/business.schema.js';
 import type { Env } from '../config/env.js';
 import { Mailer } from '../mail/mailer.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { Locale } from './locale.js';
+import { violatedUniqueConstraint } from '../prisma/unique-violation.js';
+import { emailChangedMail } from './email-changed-mail.js';
+import { type Locale, localeSchema } from './locale.js';
+import { PendingLetters } from './pending-letters.js';
 import { toUser, userSelect } from './user.schema.js';
-import type { Account } from './account.schema.js';
+import type { Account, ChangeEmailInput } from './account.schema.js';
 
 @Injectable()
 export class AccountService {
@@ -17,6 +20,8 @@ export class AccountService {
     private readonly mailer: Mailer,
     private readonly config: ConfigService<Env, true>,
     private readonly emailVerification: EmailVerificationService,
+    private readonly hasher: PasswordHasher,
+    private readonly letters: PendingLetters,
   ) {}
 
   // The account and the businesses it belongs to: what the front needs right after sign-in.
@@ -52,6 +57,41 @@ export class AccountService {
     if (user.emailVerifiedAt === null) await this.emailVerification.send(user);
   }
 
+  // The password is asked: whoever holds an open session must not move the account to their own address.
+  async changeEmail(userId: string, { email, password }: ChangeEmailInput): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, emailVerifiedAt: true, locale: true, passwordLogin: { select: { passwordHash: true } } },
+    });
+    if (!user) throw new UnauthorizedException();
+    // A 409, not a 401: the front takes a 401 for the end of the session.
+    if (!(await this.hasher.verify(password, user.passwordLogin?.passwordHash))) throw taken('password');
+    if (email === user.email) return;
+
+    try {
+      await this.prisma.user.updateMany({ where: { id: userId }, data: { email, emailVerifiedAt: null } });
+    } catch (error) {
+      if (violatedUniqueConstraint(error) === 'users_email_key') throw taken('email');
+      throw error;
+    }
+
+    // Not awaited: the address has changed, whatever becomes of the letters.
+    this.letters.add(this.emailVerification.send({ id: userId, email }), userId, 'The confirmation letter failed');
+    // An unconfirmed old address may be somebody else's: nothing is written there.
+    if (user.emailVerifiedAt !== null && this.mailer.isOn()) {
+      this.letters.add(
+        this.tellOldAddress(user.email, localeSchema.catch('en').parse(user.locale)),
+        userId,
+        'The notice about the changed email failed',
+      );
+    }
+  }
+
+  private async tellOldAddress(to: string, locale: Locale): Promise<void> {
+    const result = await this.mailer.send({ to, ...emailChangedMail(locale) });
+    if (result !== 'sent') throw new Error(`The notice may not have arrived: ${result}`);
+  }
+
   // Outside production the link goes to the log without a mail key, so there is something to confirm with.
   private hasMail(): boolean {
     return this.mailer.isOn() || this.config.get('NODE_ENV', { infer: true }) !== 'production';
@@ -62,3 +102,14 @@ export class AccountService {
     await this.prisma.user.updateMany({ where: { id: userId }, data: { locale } });
   }
 }
+
+const TAKEN_MESSAGE = { email: 'This email is already registered', password: 'Wrong password' };
+
+const taken = (field: keyof typeof TAKEN_MESSAGE) =>
+  new ConflictException({
+    statusCode: 409,
+    error: 'Conflict',
+    code: 'conflict',
+    message: TAKEN_MESSAGE[field],
+    field,
+  });
