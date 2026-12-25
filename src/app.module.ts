@@ -65,6 +65,8 @@ import { StaffModule } from './staff/staff.module.js';
           },
           // The letter's link: <APP_URL>/reset-password?token=… (the page asks for a new password and POSTs it).
           passwordReset: { url: appLink(config.get('APP_URL', { infer: true }), 'reset-password') },
+          // And <APP_URL>/verify-email?token=…, confirmed the same way.
+          emailVerification: { url: appLink(config.get('APP_URL', { infer: true }), 'verify-email') },
         };
       },
     }),

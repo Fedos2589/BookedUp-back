@@ -1,17 +1,28 @@
 import { PasswordHasher } from '@nestjs/authentication';
 import type { INestApplication, Type } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { getStorageToken, type ThrottlerStorage } from '@nestjs/throttler';
 import { inject } from 'vitest';
 
 import { configureApp } from '../src/app.setup.js';
+import type { Env } from '../src/config/env.js';
+import { Mailer } from '../src/mail/mailer.js';
 
 // Counts nothing: suites sign up many owners from one address. The rate-limit tests ask
 // for the real counters with { throttle: true }.
 const noLimits: ThrottlerStorage = {
   increment: async () => ({ totalHits: 1, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }),
 };
+
+// Never reaches Resend, whatever key the developer's .env holds: every sign-up mails a letter. A class, not a spy:
+// `vi.restoreAllMocks()` in a suite would take a spy off.
+class SilentMailer extends Mailer {
+  override send() {
+    return Promise.resolve('sent' as const);
+  }
+}
 
 // The whole app against the integration test database, with a cheap password hasher.
 // `databaseUrl` picks another database of the container (a suite that must not share one).
@@ -35,7 +46,9 @@ export async function createTestApp({
   const { AppModule } = await import('../src/app.module.js');
   let builder = Test.createTestingModule({ imports: [AppModule], controllers })
     .overrideProvider(PasswordHasher)
-    .useValue(new PasswordHasher({ logN: 10 }));
+    .useValue(new PasswordHasher({ logN: 10 }))
+    .overrideProvider(Mailer)
+    .useFactory({ inject: [ConfigService], factory: (config: ConfigService<Env, true>) => new SilentMailer(config) });
   if (!throttle) builder = builder.overrideProvider(getStorageToken()).useValue(noLimits);
   const moduleRef = await builder.compile();
 

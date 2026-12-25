@@ -46,7 +46,7 @@
 
 ## Задачи
 
-### - [ ] B1. Колонка, письмо при регистрации, подтверждение по ссылке
+### - [x] B1. Колонка, письмо при регистрации, подтверждение по ссылке
 
 **Файлы:** `prisma/schema.prisma`, новая миграция `…_email_verified_at`, новые `src/auth/email-verification.handler.ts`,
 `email-verification-mail.ts`, `email-verification.controller.ts`, `email-verification.schema.ts`,
