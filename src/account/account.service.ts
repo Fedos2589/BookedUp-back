@@ -65,15 +65,26 @@ export class AccountService {
     });
     if (!user) throw new UnauthorizedException();
     // A 409, not a 401: the front takes a 401 for the end of the session.
-    if (!(await this.hasher.verify(password, user.passwordLogin?.passwordHash))) throw taken('password');
+    if (!(await this.hasher.verify(password, user.passwordLogin?.passwordHash))) throw conflict('password');
     if (email === user.email) return;
 
+    let count: number;
     try {
-      await this.prisma.user.updateMany({ where: { id: userId }, data: { email, emailVerifiedAt: null } });
+      ({ count } = await this.prisma.user.updateMany({
+        where: {
+          id: userId,
+          email: user.email,
+          emailVerifiedAt: user.emailVerifiedAt,
+          passwordLogin: { passwordHash: user.passwordLogin?.passwordHash },
+        },
+        data: { email, emailVerifiedAt: null },
+      }));
     } catch (error) {
-      if (violatedUniqueConstraint(error) === 'users_email_key') throw taken('email');
+      if (violatedUniqueConstraint(error) === 'users_email_key') throw conflict('email');
       throw error;
     }
+    // Something read above has changed meanwhile (a reset, a confirmation, another change): check it all again.
+    if (count === 0) return await this.changeEmail(userId, { email, password });
 
     // Not awaited: the address has changed, whatever becomes of the letters.
     this.letters.add(this.emailVerification.send({ id: userId, email }), userId, 'The confirmation letter failed');
@@ -103,13 +114,13 @@ export class AccountService {
   }
 }
 
-const TAKEN_MESSAGE = { email: 'This email is already registered', password: 'Wrong password' };
+const CONFLICT_MESSAGE = { email: 'This email is already registered', password: 'Wrong password' };
 
-const taken = (field: keyof typeof TAKEN_MESSAGE) =>
+const conflict = (field: keyof typeof CONFLICT_MESSAGE) =>
   new ConflictException({
     statusCode: 409,
     error: 'Conflict',
     code: 'conflict',
-    message: TAKEN_MESSAGE[field],
+    message: CONFLICT_MESSAGE[field],
     field,
   });

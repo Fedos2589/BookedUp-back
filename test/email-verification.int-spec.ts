@@ -1,3 +1,4 @@
+import { PasswordHasher } from '@nestjs/authentication';
 import { type INestApplication, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { MockInstance } from 'vitest';
@@ -212,6 +213,17 @@ describe('PUT /me/email', () => {
 
   const newEmail = () => ownerInput().email;
 
+  // Runs after the real password check and before the write: what a parallel request would slip in there.
+  const meanwhile = (act: () => Promise<unknown>) => {
+    const hasher = app.get(PasswordHasher);
+    const verify = hasher.verify.bind(hasher);
+    vi.spyOn(hasher, 'verify').mockImplementationOnce(async (password, hash) => {
+      const matches = await verify(password, hash);
+      await act();
+      return matches;
+    });
+  };
+
   it('changes the address, unverifies it and mails the new one', async () => {
     const { cookie, email, password } = await confirmed();
     const next = newEmail();
@@ -242,6 +254,40 @@ describe('PUT /me/email', () => {
 
     expect(res.body).toMatchObject({ code: 'conflict', field: 'password' });
     expect(await userOf(email)).toBeTruthy();
+  });
+
+  it('a password reset meanwhile refuses the change', async () => {
+    const { cookie, email, password } = await signedUp();
+    const { id } = await userOf(email);
+    const passwordHash = await app.get(PasswordHasher).hash('the password set by the reset');
+    meanwhile(() => prisma.passwordLogin.update({ where: { userId: id }, data: { passwordHash } }));
+
+    const res = await change(cookie, newEmail(), password).expect(409);
+
+    expect(res.body).toMatchObject({ field: 'password' });
+    expect(await userOf(email)).toBeTruthy();
+  });
+
+  it('tells the old address confirmed meanwhile', async () => {
+    const { cookie, email, password } = await signedUp();
+    const letter = await letterTo(email);
+    meanwhile(() => confirmFromLetter(letter.text));
+
+    await change(cookie, newEmail(), password).expect(204);
+    await lettersSent();
+
+    expect(lettersTo(email)).toHaveLength(2);
+  });
+
+  it('writes the notice in the account’s language', async () => {
+    const body = { ...ownerInput(), locale: 'ru' };
+    const res = await http().post('/auth/sign-up').send(body).expect(201);
+    await confirmFromLetter((await letterTo(body.email)).text);
+
+    await change(sessionCookie(res)!, newEmail(), body.password).expect(204);
+    await lettersSent();
+
+    expect(lettersTo(body.email)[1]![0].text).toMatch(/[а-я]/i);
   });
 
   it('a taken address is 409', async () => {
