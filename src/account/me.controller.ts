@@ -1,7 +1,9 @@
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
-import { Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Put } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -9,10 +11,16 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { hours, Throttle } from '@nestjs/throttler';
+import { hours, minutes, Throttle } from '@nestjs/throttler';
 
-import { openApi } from '../common/api-errors.js';
-import { type Account, accountSchema } from './account.schema.js';
+import { conflictErrorSchema, openApi, validationErrorSchema } from '../common/api-errors.js';
+import {
+  type Account,
+  accountSchema,
+  CHANGE_EMAIL_CONFLICT_FIELDS,
+  type ChangeEmailInput,
+  changeEmailSchema,
+} from './account.schema.js';
 import { AccountService } from './account.service.js';
 
 @ApiTags('account')
@@ -39,5 +47,26 @@ export class MeController {
   @ApiTooManyRequestsResponse({ description: 'Too many requests; try again later' })
   resendVerification(@CurrentUser('id') userId: string): Promise<void> {
     return this.accounts.resendVerification(userId);
+  }
+
+  @Put('email')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 5, ttl: minutes(15) } })
+  @ApiNoContentResponse({
+    description: 'The address is changed and unconfirmed, a link is sent to it; the same address changes nothing',
+  })
+  @ApiBadRequestResponse({ schema: openApi(validationErrorSchema) })
+  @ApiUnauthorizedResponse({ description: 'No live session' })
+  @ApiForbiddenResponse({ description: "Sent from another site's page" })
+  @ApiConflictResponse({
+    description: 'The address is taken, or the password is wrong',
+    schema: openApi(conflictErrorSchema(CHANGE_EMAIL_CONFLICT_FIELDS)),
+  })
+  @ApiTooManyRequestsResponse({ description: 'Too many requests; try again later' })
+  changeEmail(
+    @CurrentUser('id') userId: string,
+    @Body({ schema: changeEmailSchema }) body: ChangeEmailInput,
+  ): Promise<void> {
+    return this.accounts.changeEmail(userId, body);
   }
 }
