@@ -132,9 +132,9 @@ export class DispatcherService {
       const keys = delivery.channel === 'PUSH' ? await this.pushKeysOf(delivery) : undefined;
       // The client switched the subscription off after the message was queued: nothing to send, nothing to retry.
       if (keys === null) return 'stale';
-      // The same for every other channel of a client: switched off, or replaced by another address, after the message
-      // was queued. The manage link must not go to an address the client no longer wants (or mistyped).
-      if (!(await this.clientChannelIsOn(delivery))) return 'stale';
+      // The same for every other address: switched off or replaced after the message was queued. A manage link or a
+      // client's name must not go to an address its owner no longer wants (or mistyped).
+      if (!(await this.addressStillStands(delivery))) return 'stale';
       return await this.channels.get(delivery.channel).send(delivery.address, input, keys);
     } catch (error) {
       if (error instanceof StaleReminder) return 'stale';
@@ -143,12 +143,26 @@ export class DispatcherService {
     }
   }
 
+  private async addressStillStands(delivery: Claimed): Promise<boolean> {
+    return delivery.audience === 'client' ? this.clientChannelIsOn(delivery) : this.memberEmailIsCurrent(delivery);
+  }
+
+  // A member's email is their account's, and it can be changed. Their other channels are deleted, not replaced.
+  private async memberEmailIsCurrent({ businessId, channel, address }: Claimed): Promise<boolean> {
+    if (channel !== 'EMAIL') return true;
+    const member = await this.prisma.membership.findFirst({
+      where: { businessId, user: { email: address } },
+      select: { userId: true },
+    });
+    return member !== null;
+  }
+
   // false when a client's delivery has no active channel row any more — among the rows its booking reaches (its own and
   // its cards'), not any row of the business with this address: the same chat of another client, or of another
-  // booking the client kept, is no reason to write to this one. A member's channel is deleted, not switched off,
-  // and the log stands for every kind: both are left alone. Push is checked by its keys.
-  private async clientChannelIsOn({ businessId, eventId, audience, channel, address }: Claimed): Promise<boolean> {
-    if (audience !== 'client' || channel === 'LOG' || channel === 'PUSH') return true;
+  // booking the client kept, is no reason to write to this one. The log stands for every kind, so it is left alone.
+  // Push is checked by its keys.
+  private async clientChannelIsOn({ businessId, eventId, channel, address }: Claimed): Promise<boolean> {
+    if (channel === 'LOG' || channel === 'PUSH') return true;
     const { appointment } = await this.prisma.notificationEvent.findFirstOrThrow({
       where: { businessId, id: eventId },
       select: { appointment: { select: { id: true, clientId: true, client: { select: { guardianId: true } } } } },
