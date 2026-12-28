@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import { inject, type MockInstance } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { App } from 'supertest/types.js';
@@ -69,6 +69,11 @@ const setUp = async () => {
       .map((d) => `${d.channel} ${d.audience} ${d.locale} ${d.address}`)
       .sort();
   const emailOf = async (userId: string) => (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email;
+  // The team gets email only at a confirmed address.
+  await prisma.user.updateMany({
+    where: { memberships: { some: { businessId } } },
+    data: { emailVerifiedAt: new Date() },
+  });
   const ownerId = (await prisma.membership.findFirstOrThrow({ where: { businessId, role: 'OWNER' } })).userId;
   return { businessId, master, ownerId, book, bookedEvent, deliveries, emailOf };
 };
@@ -100,6 +105,37 @@ describe('events into deliveries', () => {
       ].sort(),
     );
     expect(await prisma.notificationEvent.count({ where: { businessId: t.businessId, processedAt: null } })).toBe(0);
+  });
+
+  it('no email to a member whose address is not confirmed', async () => {
+    const t = await setUp();
+    await prisma.user.update({ where: { id: t.master.userId }, data: { emailVerifiedAt: null } });
+    const address = randomUUID();
+    await prisma.userChannel.create({ data: { userId: t.master.userId, kind: 'TELEGRAM', address } });
+    const event = await t.bookedEvent(await t.book(await createClient(prisma, t.businessId, phone())));
+    const log = vi.spyOn(Logger.prototype, 'log');
+
+    await drain();
+
+    expect(await t.deliveries()).toEqual(
+      [`LOG staff en ${await t.emailOf(t.ownerId)}`, `LOG staff en ${address}`].sort(),
+    );
+    // Why the letter is missing can be found later, by ids and without the address.
+    expect(log).toHaveBeenCalledWith(
+      { eventId: event.id, userIds: [t.master.userId] },
+      'No email to members whose address is not confirmed',
+    );
+    log.mockRestore();
+  });
+
+  it('no email to a member who switched it off', async () => {
+    const t = await setUp();
+    await prisma.user.update({ where: { id: t.master.userId }, data: { notifyEmail: false } });
+    await t.bookedEvent(await t.book(await createClient(prisma, t.businessId, phone())));
+
+    await drain();
+
+    expect(await t.deliveries()).toEqual([`LOG staff en ${await t.emailOf(t.ownerId)}`]);
   });
 
   it('adds nothing the second time', async () => {
@@ -489,7 +525,10 @@ describe('sending deliveries', () => {
     expect(await statusesOf(t.businessId)).toEqual(['SENDING', 'SENT', 'SENT']);
   });
 
-  it('does not send a member’s queued letter to an address that is no longer theirs', async () => {
+  it.each([
+    ['is no longer theirs', () => ({ email: `${randomUUID()}@example.test` })],
+    ['is not confirmed', () => ({ emailVerifiedAt: null })],
+  ])('does not send a member’s queued letter to an address that %s', async (_, change) => {
     const t = await booked();
     await drain();
     const [ownerEmail, masterEmail] = t.addresses as [string, string];
@@ -497,7 +536,7 @@ describe('sending deliveries', () => {
       where: { businessId: t.businessId, audience: 'staff' },
       data: { channel: 'EMAIL' },
     });
-    await prisma.user.update({ where: { id: t.ownerId }, data: { email: `${randomUUID()}@example.test` } });
+    await prisma.user.update({ where: { id: t.ownerId }, data: change() });
     // Email is on only where the developer's .env holds a key: the log channel stands in for it here.
     const channels = app.get(ChannelRegistry);
     const log = app.get(LogChannel);

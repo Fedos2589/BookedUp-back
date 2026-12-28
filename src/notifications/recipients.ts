@@ -22,6 +22,7 @@ export type Member = {
   email: string;
   locale: MessageLocale;
   notifyEmail: boolean;
+  emailConfirmed: boolean;
   notifyAllOnline: boolean;
   channels: { kind: ChannelKind; address: string }[];
 };
@@ -56,22 +57,30 @@ const staffUserIds = (event: RecipientsEvent, ctx: RecipientsContext) => {
   return ids;
 };
 
-const staffRecipients = (event: RecipientsEvent, ctx: RecipientsContext): Recipient[] => {
+const staffMembers = (event: RecipientsEvent, ctx: RecipientsContext) => {
   const ids = staffUserIds(event, ctx);
-  return ctx.members
-    .filter((m) => ids.has(m.userId))
-    .flatMap((m) =>
-      [...(m.notifyEmail ? [{ kind: 'EMAIL' as const, address: m.email }] : []), ...m.channels]
-        // WhatsApp sends client templates only: a member's number would fail every delivery.
-        .filter((c) => c.kind !== 'WHATSAPP')
-        .map((c) => ({
-          channel: c.kind,
-          address: c.address,
-          audience: 'staff' as const,
-          locale: m.locale,
-        })),
-    );
+  return ctx.members.filter((m) => ids.has(m.userId));
 };
+
+// The recipients who asked for email and get none, their address not being confirmed.
+export const leftWithoutEmail = (event: RecipientsEvent, ctx: RecipientsContext): string[] =>
+  staffMembers(event, ctx)
+    .filter((m) => m.notifyEmail && !m.emailConfirmed)
+    .map((m) => m.userId);
+
+const staffRecipients = (event: RecipientsEvent, ctx: RecipientsContext): Recipient[] =>
+  staffMembers(event, ctx).flatMap((m) =>
+    // Nothing goes to an address nobody has confirmed: it may be someone else's.
+    [...(m.notifyEmail && m.emailConfirmed ? [{ kind: 'EMAIL' as const, address: m.email }] : []), ...m.channels]
+      // WhatsApp sends client templates only: a member's number would fail every delivery.
+      .filter((c) => c.kind !== 'WHATSAPP')
+      .map((c) => ({
+        channel: c.kind,
+        address: c.address,
+        audience: 'staff' as const,
+        locale: m.locale,
+      })),
+  );
 
 const clientRecipients = (event: RecipientsEvent, ctx: RecipientsContext): Recipient[] =>
   ctx.clientChannels

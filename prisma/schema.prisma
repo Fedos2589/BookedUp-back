@@ -103,7 +103,7 @@ model User {
   name            String
   /// Interface language: `en` or `ru` (a CHECK constraint enforces the list, see src/account/locale.ts).
   locale          String    @default("en")
-  /// The account's email channel for notifications (E9): its address is `email`.
+  /// The account's email channel for notifications (E9): its address is `email`, used once `emailVerifiedAt` is set.
   notifyEmail     Boolean   @default(true) @map("notify_email")
   /// The Terms version accepted at sign-up and when (E14); both null for accounts made before that.
   termsVersion    String?   @map("terms_version")
