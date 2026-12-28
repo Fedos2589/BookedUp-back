@@ -15,6 +15,7 @@ export class PendingLetters implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    await Promise.all(this.pending);
+    // Requests are still served while this waits, and their letters are waited for too.
+    while (this.pending.size > 0) await Promise.all(this.pending);
   }
 }
