@@ -1,4 +1,10 @@
-import { recipientsOf, type Member, type RecipientsContext, type RecipientsEvent } from './recipients.js';
+import {
+  leftWithoutEmail,
+  recipientsOf,
+  type Member,
+  type RecipientsContext,
+  type RecipientsEvent,
+} from './recipients.js';
 
 const member = (userId: string, role: Member['role'], extra: Partial<Member> = {}): Member => ({
   userId,
@@ -6,6 +12,7 @@ const member = (userId: string, role: Member['role'], extra: Partial<Member> = {
   email: `${userId}@example.com`,
   locale: 'en',
   notifyEmail: true,
+  emailConfirmed: true,
   notifyAllOnline: true,
   channels: [],
   ...extra,
@@ -172,5 +179,25 @@ describe('recipientsOf: a kind that is not on', () => {
     expect(setup({ fallbackToLog: false, isOn: (kind) => kind === 'TELEGRAM' })).toEqual([
       ['TELEGRAM', '555', 'staff'],
     ]);
+  });
+});
+
+describe('leftWithoutEmail', () => {
+  const unconfirmed = (userId: string, role: Member['role'], extra: Partial<Member> = {}) =>
+    member(userId, role, { emailConfirmed: false, ...extra });
+
+  it('no email to an unconfirmed address; the recipient who wanted it is named', () => {
+    const members = [unconfirmed('master', 'MASTER'), owner];
+    expect(staffOf(event(), ctx({ members }))).toEqual(['owner@example.com']);
+    expect(leftWithoutEmail(event(), ctx({ members }))).toEqual(['master']);
+  });
+
+  it('names nobody who would get no email anyway', () => {
+    const members = [
+      unconfirmed('master', 'MASTER', { notifyEmail: false }),
+      unconfirmed('admin', 'ADMIN', { notifyAllOnline: false }),
+      owner,
+    ];
+    expect(leftWithoutEmail(event(), ctx({ members }))).toEqual([]);
   });
 });

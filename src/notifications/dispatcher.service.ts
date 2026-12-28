@@ -10,7 +10,7 @@ import { cardsOf } from './booking-cards.js';
 import { ChannelRegistry } from './channels/channel-registry.js';
 import type { RenderInput, SendResult } from './channels/channel.js';
 import type { MessageLocale } from './messages.js';
-import { type Member, recipientsOf, type RecipientsContext, STAFF_KINDS } from './recipients.js';
+import { leftWithoutEmail, type Member, recipientsOf, type RecipientsContext, STAFF_KINDS } from './recipients.js';
 
 const BATCH = 50;
 const DISPATCH_BUDGET_MS = 20_000;
@@ -147,11 +147,11 @@ export class DispatcherService {
     return delivery.audience === 'client' ? this.clientChannelIsOn(delivery) : this.memberEmailIsCurrent(delivery);
   }
 
-  // A member's email is their account's, and it can be changed. Their other channels are deleted, not replaced.
+  // A member's email is their account's, and it can be changed or lose its confirmation. Their other channels are deleted, not replaced.
   private async memberEmailIsCurrent({ businessId, channel, address }: Claimed): Promise<boolean> {
     if (channel !== 'EMAIL') return true;
     const member = await this.prisma.membership.findFirst({
-      where: { businessId, user: { email: address } },
+      where: { businessId, user: { email: address, emailVerifiedAt: { not: null } } },
       select: { userId: true },
     });
     return member !== null;
@@ -325,7 +325,12 @@ export class DispatcherService {
         if (!row) return 'none';
         picked.id = row.id;
         const event = await tx.notificationEvent.findUniqueOrThrow({ where: { id: row.id } });
-        const recipients = recipientsOf(event, await this.contextOf(tx, event));
+        const context = await this.contextOf(tx, event);
+        const recipients = recipientsOf(event, context);
+        const userIds = leftWithoutEmail(event, context);
+        if (userIds.length > 0) {
+          this.logger.log({ eventId: event.id, userIds }, 'No email to members whose address is not confirmed');
+        }
         await tx.notificationDelivery.createMany({
           data: recipients.map((r) => ({ ...r, businessId: event.businessId, eventId: event.id })),
           skipDuplicates: true,
@@ -403,8 +408,8 @@ export class DispatcherService {
       notifyAllOnline,
       email: user.email,
       locale: localeOf(user.locale),
-      // Nothing goes to an address nobody has confirmed: it may be someone else's.
-      notifyEmail: user.notifyEmail && user.emailVerifiedAt !== null,
+      notifyEmail: user.notifyEmail,
+      emailConfirmed: user.emailVerifiedAt !== null,
       channels: user.channels,
     }));
     return {
