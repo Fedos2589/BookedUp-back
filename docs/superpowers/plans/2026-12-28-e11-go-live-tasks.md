@@ -209,7 +209,8 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
       `staffLimit: 2`. `plans.spec` и `billing.int-spec`: у Pro 8 вместо 5.
 - [ ] `billing-gates.int-spec`, «masters on a plan»: в тестах «takes no more…», «refuses to bring an archived…» и «lets only
       one of two simultaneous…» начинать с `onPlan('STARTER', 1)`, в конце `active()` равно 2. «keeps everyone after a
-      downgrade» (3 мастера) не меняется.
+      downgrade» (3 мастера) не меняется. В «has no limit on Advanced» — `onPlan('ADVANCED', 8)`, чтобы тест переходил
+      предел Pro.
 - [ ] Увидеть падение, затем поменять `STAFF_LIMIT`.
 - [ ] `docs/billing.md`: пределы 2 / 8; цены имеют `tax_mode: internal`, налог внутри цены везде, включая США; в «Новая
       страна» назвать `npm run paddle:prices` (T8).
@@ -267,7 +268,7 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 
 **Файлы:** новые `src/pages/landing/basePlans.ts`, `src/pages/landing/useLandingPlans.ts`;
 `src/pages/landing/PricingSection.tsx`, `PricingSection.module.scss`, `landing.test.tsx`, `e2e/smoke.spec.ts`;
-`docs/plans/2026-12-17-landing-front.md` (отметить A3: бэк уже отдаёт `plans`).
+`src/locales/en.json`, `src/locales/ru.json`; `docs/plans/2026-12-17-landing-front.md` (отметить A3: бэк уже отдаёт `plans`).
 
 **Интерфейс:** `useLandingPlans(): Record<Plan, { staffLimit: number | null; MONTH: PriceQuote; YEAR: PriceQuote }>`.
 Сразу отдаёт `BASE_PLANS` (2 / 8 / `null`, суммы из «Общих правил»). `GET /api/public/paddle` ответил 200 — лимиты из
@@ -280,10 +281,13 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
   - пришло пять цен из шести: базовые у всех планов;
   - скидка: 4900/49900, 14900/149900, 29900/299900 PLN — `−15%`, `−16%`, `−16%` на карточках; у базовых цен одна `−17%` у
     переключателя (правило `PlanTiers`). Константу `YEARLY_SAVING` удалить.
+- [ ] Локали: `billing.tiers.STARTER` (карточка на лендинге и в `/billing`) — «For one or two specialists» /
+      «Для одного-двух специалистов».
 - [ ] e2e: подмена Paddle.js по образцу `e2e/billing.spec.ts` с ценами `₫16,329,999`; на 390 px `scrollWidth` равен 390. В
       прежних тестах лендинга заглушить `**/api/public/paddle` ответом 404.
 
-**Проверка:** `npm test`, `npm run test:e2e`, `npm run build && npm run check:chunks`; глазами `/` и `/ru` на 390 и 1440 px.
+**Проверка:** `npm test`, `npm run test:e2e`, `npm run build && npm run check:chunks`; глазами `/` и `/ru` на 390 и 1440 px;
+`git grep -nE "For one specialist|Для одного специалиста" -- src e2e` пуст.
 
 ### - [ ] T12. Условия и правило о локалях (вместе с R4)
 
@@ -291,8 +295,9 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 `src/pages/invite/invite.test.tsx`, `src/pages/legal/content/en/privacy.md`,
 `src/pages/legal/content/en/subprocessors.md`, `AGENTS.md`.
 
-Условия есть только на английском, других языков нет. Уведомлять владельцев не нужно: лимиты растут, а бизнесы до
-запуска бесплатны.
+Условия есть только на английском, других языков нет. Уведомлять владельцев не нужно. Условия: лимиты растут, а
+бизнесы до запуска бесплатны. Политика конфиденциальности: изменение не считаем важным — Paddle уже назван в ней и в
+субподрядчиках, добавляется только IP-адрес для показа цены.
 
 - [ ] `terms.md`: «1, 5 or unlimited» → «up to 2, up to 8 or unlimited».
 - [ ] `privacy.md` и `subprocessors.md`: Paddle получает IP-адрес посетителей страницы с ценами, в том числе без
