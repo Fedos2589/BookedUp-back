@@ -56,11 +56,21 @@ describe('log redaction', () => {
     expect(logs).toContain('probe-agent');
   });
 
-  it('drops the query of the referer: the page of an emailed link has its token there', async () => {
-    const logs = await logsOfRequest('/me', { Referer: 'https://a.test/verify-email?token=LIVE-EMAIL-TOKEN' });
+  it.each([
+    'https://a.test/verify-email?token=LIVE-TOKEN',
+    'https://a.test/invite/LIVE-TOKEN',
+    'https://a.test/book/some-slug/manage/LIVE-TOKEN',
+  ])('keeps only the origin of the referer: the page of a link has its token in %s', async (referer) => {
+    const logs = await logsOfRequest('/me', { Referer: referer });
 
-    expect(logs).not.toContain('LIVE-EMAIL-TOKEN');
-    expect(logs).toContain('"referer":"https://a.test/verify-email"');
+    expect(logs).not.toContain('LIVE-TOKEN');
+    expect(logs).toContain('"referer":"https://a.test"');
+  });
+
+  it('drops a referer that is not an address', async () => {
+    const logs = await logsOfRequest('/me', { Referer: 'LIVE-TOKEN' });
+
+    expect(logs).not.toContain('LIVE-TOKEN');
   });
 
   it.each([
