@@ -1,9 +1,9 @@
-import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationShutdown, type OnModuleDestroy } from '@nestjs/common';
 
 // Letters sent after the answer: nobody awaits them, so the shutdown does, or a deploy right after a sign-up would
-// lose one without a line in the log. Prisma disconnects later, in onApplicationShutdown.
+// lose one without a line in the log.
 @Injectable()
-export class PendingLetters implements OnModuleDestroy {
+export class PendingLetters implements OnModuleDestroy, OnApplicationShutdown {
   private readonly logger = new Logger(PendingLetters.name);
   private readonly pending = new Set<Promise<unknown>>();
 
@@ -14,8 +14,17 @@ export class PendingLetters implements OnModuleDestroy {
     this.pending.add(settled);
   }
 
+  // Requests are still served while this waits, and their letters are waited for too.
   async onModuleDestroy() {
-    // Requests are still served while this waits, and their letters are waited for too.
+    await this.settled();
+  }
+
+  // The server is closed by now: the letters of its last requests. Prisma, in a global module, disconnects after this.
+  async onApplicationShutdown() {
+    await this.settled();
+  }
+
+  private async settled() {
     while (this.pending.size > 0) await Promise.all(this.pending);
   }
 }
