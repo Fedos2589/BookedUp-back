@@ -9,7 +9,7 @@ import { Injectable } from '@nestjs/common';
 import type { EmailToken } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-// Mailed tokens (password reset links) for @nestjs/authentication, in Postgres. Anyone can ask for a link, so the
+// Mailed tokens (password reset and email confirmation links) for @nestjs/authentication, in Postgres. Anyone can ask for a link, so the
 // table stays bounded when a token is saved: tokens that have run out go, and past `cap` per purpose those that
 // expire first. `consumeEmailToken` is one DELETE … RETURNING, so a link works once under any number of API
 // instances; test/email-token-store.int-spec.ts runs the package's contract suite, races included.

@@ -31,8 +31,10 @@ function serializeRequest(req: Parameters<typeof stdSerializers.req>[0]): Serial
   const logged = stdSerializers.req(req);
   logged.url = logged.url.replace(TOKEN_IN_PATH, '/$1/[redacted]');
   logged.headers = Object.fromEntries(Object.entries(logged.headers).filter(([name]) => LOGGED_HEADERS.has(name)));
-  // The page of an emailed link (password reset, email confirmation) has its token in the query.
-  logged.headers.referer &&= logged.headers.referer.replace(/\?.*$/, '');
+  // The page of a link (invitation, booking management, password reset, email confirmation) has its token in the path
+  // or the query: only the origin of the referer is logged.
+  const { referer } = logged.headers;
+  if (referer !== undefined) logged.headers.referer = URL.canParse(referer) ? new URL(referer).origin : '[redacted]';
   return logged;
 }
 

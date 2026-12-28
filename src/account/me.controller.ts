@@ -1,6 +1,6 @@
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
-import { Body, Controller, Get, HttpCode, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Put, UseGuards } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
@@ -14,6 +14,7 @@ import {
 import { hours, minutes, Throttle } from '@nestjs/throttler';
 
 import { conflictErrorSchema, openApi, validationErrorSchema } from '../common/api-errors.js';
+import { AccountLimitGuard } from './account-limit.guard.js';
 import {
   type Account,
   accountSchema,
@@ -39,6 +40,7 @@ export class MeController {
   }
 
   @Post('email/verification')
+  @UseGuards(AccountLimitGuard)
   @HttpCode(204)
   @Throttle({ default: { limit: 5, ttl: hours(1) } })
   @ApiNoContentResponse({ description: 'A new link is sent; nothing is sent if the address is already confirmed' })
@@ -50,6 +52,7 @@ export class MeController {
   }
 
   @Put('email')
+  @UseGuards(AccountLimitGuard)
   @HttpCode(204)
   @Throttle({ default: { limit: 5, ttl: minutes(15) } })
   @ApiNoContentResponse({

@@ -3,6 +3,7 @@ import { inject, type MockInstance } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { App } from 'supertest/types.js';
 
+import { ChannelRegistry } from '../src/notifications/channels/channel-registry.js';
 import { LogChannel } from '../src/notifications/channels/log.channel.js';
 import { DispatcherService } from '../src/notifications/dispatcher.service.js';
 import { messageFor } from '../src/notifications/messages.js';
@@ -505,6 +506,32 @@ describe('sending deliveries', () => {
 
     expect(sentTo(t.addresses)).toEqual([...t.addresses].sort());
     expect(await statusesOf(t.businessId)).toEqual(['SENDING', 'SENT', 'SENT']);
+  });
+
+  it('does not send a member’s queued letter to an address that is no longer theirs', async () => {
+    const t = await booked();
+    await drain();
+    const [ownerEmail, masterEmail] = t.addresses as [string, string];
+    await prisma.notificationDelivery.updateMany({
+      where: { businessId: t.businessId, audience: 'staff' },
+      data: { channel: 'EMAIL' },
+    });
+    await prisma.user.update({ where: { id: t.ownerId }, data: { email: `${randomUUID()}@example.test` } });
+    // Email is on only where the developer's .env holds a key: the log channel stands in for it here.
+    const channels = app.get(ChannelRegistry);
+    const log = app.get(LogChannel);
+    const kinds = vi.spyOn(channels, 'kinds').mockReturnValue(['LOG', 'EMAIL']);
+    const get = vi.spyOn(channels, 'get').mockReturnValue(log);
+
+    await dispatcher.dispatch(new Date());
+    kinds.mockRestore();
+    get.mockRestore();
+
+    expect(sentTo([ownerEmail, masterEmail])).toEqual([masterEmail]);
+    const stale = await prisma.notificationDelivery.findFirstOrThrow({
+      where: { businessId: t.businessId, address: ownerEmail },
+    });
+    expect(stale).toMatchObject({ status: 'FAILED', attempts: 3 });
   });
 
   it('does not send a reminder for a booking that was cancelled or moved since the event', async () => {
