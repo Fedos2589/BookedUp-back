@@ -20,12 +20,19 @@ const signUp = async (locale?: 'en' | 'ru') => {
   const body = { ...ownerInput(), ...(locale ? { locale } : {}) };
   await http().post('/auth/sign-up').send(body).expect(201);
   const user = await prisma.user.findUniqueOrThrow({ where: { email: body.email } });
+  await signUpLetter(body.email);
   return { email: body.email, userId: user.id };
 };
 
 const resetsOf = (userId: string) => prisma.emailToken.findMany({ where: { userId, purpose: 'password-reset' } });
 const tokenIn = (text: string) => /\?token=([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/.exec(text)?.[1];
-const lettersTo = (email: string) => send.mock.calls.filter(([mail]) => mail.to === email);
+const allLettersTo = (email: string) => send.mock.calls.filter(([mail]) => mail.to === email);
+const lettersTo = (email: string) => allLettersTo(email).filter(([mail]) => mail.text.includes('/reset-password'));
+
+// Sign-up mails a confirmation link after it has answered: wait for it, or it arrives later, takes a test's
+// `mockReturnValueOnce` or grows `send.mock.calls`.
+const signUpLetter = (email: string) =>
+  vi.waitFor(() => expect(allLettersTo(email).some(([mail]) => mail.text.includes('/verify-email'))).toBe(true));
 
 // The package looks the account up after it has answered. Subscribe before asking; this resolves once it has looked
 // (and, for a known address, stored the link and handed it to the handler), so a check that nothing happened is not a
@@ -135,6 +142,7 @@ describe('POST /auth/password-reset/confirm', () => {
     const body = ownerInput();
     const signedUp = await http().post('/auth/sign-up').send(body).expect(201);
     const user = await prisma.user.findUniqueOrThrow({ where: { email: body.email } });
+    await signUpLetter(body.email);
     await http().post('/auth/password-reset').send({ email: body.email }).expect(204);
     const mail = await letterTo(body.email);
     const token = tokenIn(mail.text)!;
@@ -152,6 +160,15 @@ describe('POST /auth/password-reset/confirm', () => {
     expect(res.headers['set-cookie']).toBeUndefined();
     await http().post('/auth/sign-in').send({ email, password }).expect(401);
     await http().post('/auth/sign-in').send({ email, password: NEW_PASSWORD }).expect(200);
+  });
+
+  it('a password reset confirms the address', async () => {
+    const { userId, token } = await askedFor();
+
+    await confirm(token).expect(204);
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.emailVerifiedAt).not.toBeNull();
   });
 
   it('ends every earlier session of the user, in any browser', async () => {

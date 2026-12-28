@@ -1,5 +1,8 @@
 # Подтверждение email — бэк — план
 
+Скоп прогона: B1–B4
+Ветка эпика: epic/email-verification
+
 > **Исполнителю (Sonnet):** одна задача = одна свежая сессия (`/clear` между ними), без субагентов. Сначала
 > прочитай скиллы `back-auth`, `back-nest`, `back-prisma`, `back-api-contract`. Тесты сначала красные. Задача
 > оказалась больше описанной — остановись и предложи разбиение. Проверка прошла — отметь галочку, закоммить, не пушь.
@@ -43,7 +46,7 @@
 
 ## Задачи
 
-### - [ ] B1. Колонка, письмо при регистрации, подтверждение по ссылке
+### - [x] B1. Колонка, письмо при регистрации, подтверждение по ссылке
 
 **Файлы:** `prisma/schema.prisma`, новая миграция `…_email_verified_at`, новые `src/auth/email-verification.handler.ts`,
 `email-verification-mail.ts`, `email-verification.controller.ts`, `email-verification.schema.ts`,
@@ -80,7 +83,7 @@
 в worktree без `.env`), `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check`.
 **Коммит:** `feat(auth): a confirmation link at sign-up`.
 
-### - [ ] B2. `confirmEmail` в `GET /me` и повторная отправка
+### - [x] B2. `confirmEmail` в `GET /me` и повторная отправка
 
 **Файлы:** `src/account/account.schema.ts`, `account.service.ts`, `me.controller.ts`, `account.module.ts`,
 `test/email-verification.int-spec.ts`, точные ожидания `GET /me` в других int-spec.
@@ -97,7 +100,7 @@ address'` (204, писем не прибавилось); `'a failed resend is an
 **Проверка:** `npm run test:int -- email-verification session sign-up locale`, `typecheck`, `lint`, `format:check`.
 **Коммит:** `feat(account): ask to confirm the email, resend the link`.
 
-### - [ ] B3. Смена email
+### - [x] B3. Смена email
 
 **Файлы:** `src/account/account.schema.ts`, `account.service.ts`, `me.controller.ts`, новый
 `src/account/email-changed-mail.ts`, `test/email-verification.int-spec.ts`.

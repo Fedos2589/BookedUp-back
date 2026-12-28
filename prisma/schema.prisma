@@ -98,6 +98,8 @@ model User {
   id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   /// Always lowercase (a CHECK constraint enforces it), so uniqueness is case-insensitive.
   email           String    @unique
+  /// When the address was confirmed by a link sent to it; null until then, and again after a change of address.
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
   name            String
   /// Interface language: `en` or `ru` (a CHECK constraint enforces the list, see src/account/locale.ts).
   locale          String    @default("en")
