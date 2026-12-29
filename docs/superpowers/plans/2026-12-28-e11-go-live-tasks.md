@@ -108,20 +108,20 @@ T1–T6 и T7–T12 можно вести параллельно. Ветки —
 **Проверка:** `shellcheck deploy/*.sh`; `DRY_RUN=1 deploy/deploy.sh bookedup <sha>` с sha из `main` печатает скрипт, с sha
 ветки отказывает до ssh. После push и открытия PR (с «да»): Release на ветке собирает образ в обоих репозиториях.
 
-### - [ ] T2. Compose и Caddy стенда (S2, первая половина)
+### - [x] T2. Compose и Caddy стенда (S2, первая половина)
 
 **Файлы:** новые `deploy/compose.dev.yml`, `deploy/Caddyfile.dev`; `deploy/api.env.example`, `deploy/.env.example`.
 
-- [ ] `compose.dev.yml` накладывается на `compose.yml`:
+- [x] `compose.dev.yml` накладывается на `compose.yml`:
   - `web`: `ports: !reset []`, `Caddyfile.dev` вместо `Caddyfile`, сети `default` и внешняя `edge` с псевдонимом
     `bookedup-dev-web`;
   - `api`: `TRUST_PROXY: 2`, порт `127.0.0.1:3002:3001` вместо 3001 (`!override`), в `edge` не входит;
   - предел памяти у всех четырёх сервисов.
-- [ ] `Caddyfile.dev`: сайт на `:80`, без сертификатов, те же маршруты, что в `Caddyfile`, заголовок
+- [x] `Caddyfile.dev`: сайт на `:80`, без сертификатов, те же маршруты, что в `Caddyfile`, заголовок
       `X-Robots-Tag: noindex` на всех ответах, `trusted_proxies` для частных сетей.
-- [ ] `.env.example`: строки стенда `COMPOSE_PROJECT_NAME=bookedup-dev` и `COMPOSE_FILE=compose.yml:compose.dev.yml`
+- [x] `.env.example`: строки стенда `COMPOSE_PROJECT_NAME=bookedup-dev` и `COMPOSE_FILE=compose.yml:compose.dev.yml`
       (без них ручной `docker compose` в папке стенда возьмёт `name: bookedup` — проект прода).
-- [ ] `api.env.example`: для стенда блок `PADDLE_*` с `sandbox`, свой бот; `RESEND_API_KEY` и `MAIL_FROM` не задаются.
+- [x] `api.env.example`: для стенда блок `PADDLE_*` с `sandbox`, свой бот; `RESEND_API_KEY` и `MAIL_FROM` не задаются.
 
 **Проверка:** `docker compose config` для прода совпадает с `main`; стенд, запущенный локально (`docker network create
 edge`), отвечает 200 на `/api/health` изнутри `edge`, в ответе есть `X-Robots-Tag`; имена контейнеров и томов
