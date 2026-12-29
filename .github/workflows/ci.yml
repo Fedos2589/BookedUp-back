@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  static:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Redis for the tests that need a real queue (Bull Board); same image as deploy/compose.yml.
@@ -46,5 +46,52 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:e2e
-      - run: npm run test:int
       - run: npm run build
+
+  # Integration tests are the longest step: two halves side by side, each with its own Postgres and Redis.
+  int:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # Both halves finish, so one run shows every failing test.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    # Redis for the tests that need a real queue (Bull Board); same image as deploy/compose.yml.
+    services:
+      redis:
+        image: redis:7.4.12-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # DATABASE_URL is read by prisma.config.ts on install (prisma generate) and by the e2e app; nothing
+      # connects to it. Integration tests start their own Postgres (Testcontainers), but use this Redis.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:int -- --shard=${{ matrix.shard }}/2
+
+  # The one result the release workflow looks for (release.yml asks for "check"):
+  # green only when every job above has passed.
+  check:
+    needs: [static, int]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
