@@ -80,17 +80,22 @@ ID цен песочницы — в `.env.example`. У цен не должно 
 
 ## Локальная проверка
 
-1. Туннель до API: `cloudflared tunnel --url http://localhost:3000`.
-2. В песочнице: Developer tools → Notifications, назначение `https://<туннель>/paddle/webhook` на события
-   `subscription.*`; его секрет — в `PADDLE_WEBHOOK_SECRET`. Адрес быстрого туннеля меняется при каждом запуске.
-3. Default payment link песочницы — `https://localhost:5173/pay` (страницу отдаёт фронт; пока фронт не слит в
-   `main`, она есть только в ветке `feat/e11-billing`). `http` Paddle не принимает, а dev-сервер фронта работает
-   по `http`: в ссылке из Paddle поменяйте `https` на `http` руками.
+Оплату целиком удобнее проверять на `dev.bookedup.live`: там адрес постоянный. Туннель нужен, только если меняете
+обработку webhook и гоняете её у себя.
+
+1. Туннель до API: `cloudflared tunnel --url http://localhost:3000`. Его адрес меняется при каждом запуске.
+2. В песочнице: Developer tools (или Events) → Notifications, назначение «BookedUp local» (у стенда своё, его не
+   трогать): URL — `https://<туннель>/paddle/webhook`, без `/api`, статус Active, события `subscription.*`. Его секрет —
+   в `PADDLE_WEBHOOK_SECRET` локального `.env` (меняется только при создании нового назначения).
+3. Оплата из приложения открывается поверх страницы, default payment link для неё менять не нужно. Он смотрит на стенд
+   (`https://dev.bookedup.live/pay`); локальную ссылку из письма Paddle открывайте как
+   `http://localhost:5173/pay?_ptxn=…`. Закончили — верните назначению статус Inactive.
 4. Тестовая карта `4242 4242 4242 4242`, любой будущий срок и CVC `100`.
 5. После оплаты `GET /businesses/:businessId/billing` отвечает `state: "active"`.
 
-События можно слать и без оплаты: Developer tools → Simulations. Подписка без подписанного `custom_data`
-будет пропущена с warn — это ожидаемо.
+События можно слать и без оплаты: Developer tools → Simulations. У назначения должны быть включены и симуляции, а не
+только события платформы (usage type / traffic source — «all»), иначе Paddle симуляцию туда не доставит. Подписка без
+подписанного `custom_data` будет пропущена с warn — это ожидаемо.
 
 ## Проверено в песочнице (2026-12-24)
 
@@ -108,7 +113,8 @@ ID цен песочницы — в `.env.example`. У цен не должно 
 
 ## Запуск боевых платежей
 
-- [ ] Стенд `dev.bookedup.live` с песочницей и своей базой (`docs/superpowers/plans/2026-12-22-dev-stand.md`).
+- [x] Стенд `dev.bookedup.live` с песочницей и своей базой (`docs/superpowers/plans/2026-12-22-dev-stand.md`) —
+      2026-12-29.
 - [x] Paddle одобрил сайт (Website approval) — 2026-12-28.
 - [x] Таблица региональных цен одобрена — `docs/pricing.md`, 2026-12-28.
 - [ ] Боевой каталог с теми же ценами и региональными переопределениями, без триалов.
