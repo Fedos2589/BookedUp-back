@@ -28,7 +28,12 @@ case "$target$api_sha$web_sha" in
     ;;
 esac
 
-require_main() { # <repo> <sha|->
+released() { # <sha> <column of releases.log: 2 api, 3 web> -> production has run it
+  # shellcheck disable=SC2029 # $dir is meant to expand here
+  ssh "$target" cat "$dir/releases.log" 2>/dev/null |
+    awk -v sha="$1" -v col="$2" '$col == sha { found = 1 } END { exit !found }'
+}
+require_main() { # <repo> <sha|-> <column of releases.log>
   [ "$2" = - ] && return 0
   local status
   # "behind" is an older commit of main (a rollback); anything else, or no answer, is refused
@@ -37,14 +42,16 @@ require_main() { # <repo> <sha|->
   case "$status" in
     identical | behind) ;;
     *)
-      echo "refused: $2 is not a commit of main in $1 (compare status: $status)" >&2
+      # it passed this check when it was deployed: a rollback must not depend on GitHub
+      released "$2" "$3" && return 0
+      echo "refused: $2 is not a commit of main in $1 (compare status: $status), nor in releases.log" >&2
       exit 1
       ;;
   esac
 }
 if [ "$stand" = prod ]; then
-  require_main BookedUp-back "$api_sha"
-  require_main BookedUp-front "$web_sha"
+  require_main BookedUp-back "$api_sha" 2
+  require_main BookedUp-front "$web_sha" 3
 fi
 
 names=(compose.yml Caddyfile .env.example api.env.example)
