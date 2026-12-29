@@ -146,14 +146,14 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 `--dev` в выводе нет `/opt/bookedup/` и `backup.sh`; удалённая часть, запущенная локально с `sandbox` в `api.env` прода и с
 `production` на dev, отказывает в обоих случаях до `docker compose`.
 
-### - [ ] T4. Прод-Caddy отдаёт dev-домен (S3)
+### - [x] T4. Прод-Caddy отдаёт dev-домен (S3)
 
 **Файлы:** `deploy/compose.yml`, `deploy/Caddyfile`, `deploy/server-setup.sh`, `deploy/deploy.sh`.
 
-- [ ] `compose.yml`: у `web` сети `default` и `edge` (`external: true`, `name: edge`); остальные сервисы только в `default`.
-- [ ] `Caddyfile`: сайт `dev.{$DOMAIN}` → `reverse_proxy bookedup-dev-web:80`.
-- [ ] `server-setup.sh`: сеть `edge` и папка `/opt/bookedup-dev` (владелец `deploy`).
-- [ ] `deploy.sh`: после `up` сравнить Caddyfile внутри контейнера `web` с файлом на диске; отличаются —
+- [x] `compose.yml`: у `web` сети `default` и `edge` (`external: true`, `name: edge`); остальные сервисы только в `default`.
+- [x] `Caddyfile`: сайт `dev.{$DOMAIN}` → `reverse_proxy bookedup-dev-web:80`.
+- [x] `server-setup.sh`: сеть `edge` и папка `/opt/bookedup-dev` (владелец `deploy`).
+- [x] `deploy.sh`: после `up` сравнить Caddyfile внутри контейнера `web` с файлом на диске; отличаются —
       `docker compose up -d --force-recreate web`. Файл примонтирован, rsync его подменяет, и сам Caddy остаётся на старом.
 
 **Проверка** (оба проекта локально): каждый домен отдаёт свой фронт и API; dev остановлен — прод отвечает, dev даёт 502;

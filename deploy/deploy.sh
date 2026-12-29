@@ -97,12 +97,14 @@ REMOTE
 export COMPOSE_PROJECT_NAME=bookedup-dev COMPOSE_FILE=compose.yml:compose.dev.yml
 flag='--dev '
 paddle=sandbox
+caddyfile=Caddyfile.dev
 [[ ${DOMAIN:-} == dev.* ]] || { echo "refused: DOMAIN in $PWD/.env must start with dev." >&2; exit 1; }
 REMOTE
   else
     cat <<'REMOTE'
 flag=
 paddle=production
+caddyfile=Caddyfile
 [[ -n ${DOMAIN:-} && $DOMAIN != dev.* ]] || { echo "refused: DOMAIN in $PWD/.env is empty or the dev stand's" >&2; exit 1; }
 REMOTE
   fi
@@ -160,6 +162,10 @@ docker network inspect edge >/dev/null 2>&1 || docker network create edge >/dev/
 docker compose up -d postgres redis
 docker compose run --rm api npx prisma migrate deploy
 docker compose up -d --remove-orphans --wait --wait-timeout 90
+# rsync replaces the file, and a container that was not recreated keeps the old one mounted
+if ! docker compose exec -T web cat /etc/caddy/Caddyfile | cmp -s - "$caddyfile"; then
+  docker compose up -d --no-deps --force-recreate --wait --wait-timeout 90 web
+fi
 
 # the first deploy waits longer: Caddy is still getting its certificate
 tries=45

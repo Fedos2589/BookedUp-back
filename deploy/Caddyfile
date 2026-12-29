@@ -2,6 +2,12 @@
 	email {$ACME_EMAIL}
 }
 
+# The dev stand (compose.dev.yml), whose own Caddy does the routing. While it is down, this site answers 502 and
+# production is not affected. Its certificate needs the DNS record `dev`.
+dev.{$DOMAIN} {
+	reverse_proxy bookedup-dev-web:80
+}
+
 {$DOMAIN} {
 	encode zstd gzip
 
