@@ -176,7 +176,7 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 - [x] Release и деплой прода из `main` (новый Caddy, несколько секунд простоя), `deploy/smoke.sh bookedup.live`.
 - [x] `deploy/deploy.sh --dev bookedup <api-sha> <web-sha>` теми же sha; webhook dev-бота.
 - [x] Песочница: **новое** назначение уведомлений `https://dev.bookedup.live/api/paddle/webhook` на `subscription.*`
-      (локальное «BookedUp local dev» остаётся; чужие события стенд пропускает по подписи). Секрет пользователь
+      (локальное «BookedUp local» остаётся; чужие события стенд пропускает по подписи). Секрет пользователь
       вписывает в `api.env`, раскомментирует блок, деплой повторить с `-` `-`.
 - [x] Default payment link песочницы: `https://localhost:5173/pay` → `https://dev.bookedup.live/pay`.
 
@@ -191,8 +191,7 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 **Файлы:** `docs/deploy.md`, `.claude/skills/deploy/SKILL.md`, `docs/billing.md`.
 
 - [ ] Деплой на dev, его логи, сброс базы (нужен, когда брошена ветка с миграцией). «Релиз» значит прод, dev — только
-      когда назван. В `docs/billing.md`: default payment link песочницы теперь стенд; для локальной проверки `/pay`
-      открывают руками с `?_ptxn=`.
+      когда назван. `docs/billing.md` про payment link стенда и локальный `?_ptxn=` уже обновлён (PR #113).
 
 **Проверка:** сброс базы dev и повторный деплой строго по документу; `releases.log` прода не изменился.
 
