@@ -250,7 +250,7 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 **Проверка:** `client.pricingPreview.preview` по шести ценам и первой стране каждой строки таблицы, а ещё `US`
 (`postal_code: 10001`), `GL`, `ID`: `totals.total` и валюта равны таблице. Не больше 50 вызовов за один запуск.
 
-### - [ ] T10. Общий код цен во фронте
+### - [x] T10. Общий код цен во фронте
 
 Лендингу нельзя грузить `src/pages/billing/` (`check:chunks`), поэтому общее уходит в `src/billing/`. Поведение то же.
 
@@ -264,7 +264,7 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 **Проверка:** тесты `src/pages/billing/` проходят без правок, кроме путей импорта; `npm test`, `npm run typecheck`,
 `npm run lint`, `npm run build && npm run check:chunks`.
 
-### - [ ] T11. Цены Paddle на лендинге
+### - [x] T11. Цены Paddle на лендинге
 
 **Файлы:** новые `src/pages/landing/basePlans.ts`, `src/pages/landing/useLandingPlans.ts`;
 `src/pages/landing/PricingSection.tsx`, `PricingSection.module.scss`, `landing.test.tsx`, `e2e/smoke.spec.ts`;
@@ -274,22 +274,22 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 Сразу отдаёт `BASE_PLANS` (2 / 8 / `null`, суммы из «Общих правил»). `GET /api/public/paddle` ответил 200 — лимиты из
 ответа; `PricePreview` вернул **все шесть** цен — цены из него. Запрос конфига — `retry: false`.
 
-- [ ] Тесты в `landing.test.tsx` (Paddle подменять, как в `checkout.test.tsx`):
+- [x] Тесты в `landing.test.tsx` (Paddle подменять, как в `checkout.test.tsx`):
   - 404: `$129.99`, `$399.99`, `$899.99`; по «Monthly» — `$12.99`, `$39.99`, `$89.99`; «Up to 2 masters», «Up to 8 masters»;
   - 200 и шесть цен: тексты Paddle, долларовых нет; лимиты из ответа API (дать 3 и 9, чтобы отличить от констант);
   - `initializePaddle` отклонён, и `PricePreview` не отвечает никогда: базовые цены;
   - пришло пять цен из шести: базовые у всех планов;
   - скидка: 4900/49900, 14900/149900, 29900/299900 PLN — `−15%`, `−16%`, `−16%` на карточках; у базовых цен одна `−17%` у
     переключателя (правило `PlanTiers`). Константу `YEARLY_SAVING` удалить.
-- [ ] Локали: `billing.tiers.STARTER` (карточка на лендинге и в `/billing`) — «For one or two specialists» /
+- [x] Локали: `billing.tiers.STARTER` (карточка на лендинге и в `/billing`) — «For one or two specialists» /
       «Для одного-двух специалистов».
-- [ ] e2e: подмена Paddle.js по образцу `e2e/billing.spec.ts` с ценами `₫16,329,999`; на 390 px `scrollWidth` равен 390. В
+- [x] e2e: подмена Paddle.js по образцу `e2e/billing.spec.ts` с ценами `₫16,329,999`; на 390 px `scrollWidth` равен 390. В
       прежних тестах лендинга заглушить `**/api/public/paddle` ответом 404.
 
 **Проверка:** `npm test`, `npm run test:e2e`, `npm run build && npm run check:chunks`; глазами `/` и `/ru` на 390 и 1440 px;
 `git grep -nE "For one specialist|Для одного специалиста" -- src e2e` пуст.
 
-### - [ ] T12. Условия и правило о локалях (вместе с R4)
+### - [x] T12. Условия и правило о локалях (вместе с R4)
 
 **Файлы:** `src/pages/legal/content/en/terms.md`, `src/legal/documents.ts`, `src/pages/signUp/signUp.test.tsx`,
 `src/pages/invite/invite.test.tsx`, `src/pages/legal/content/en/privacy.md`,
@@ -299,12 +299,12 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 бизнесы до запуска бесплатны. Политика конфиденциальности: изменение не считаем важным — Paddle уже назван в ней и в
 субподрядчиках, добавляется только IP-адрес для показа цены.
 
-- [ ] `terms.md`: «1, 5 or unlimited» → «up to 2, up to 8 or unlimited».
-- [ ] `privacy.md` и `subprocessors.md`: Paddle получает IP-адрес посетителей страницы с ценами, в том числе без
+- [x] `terms.md`: «1, 5 or unlimited» → «up to 2, up to 8 or unlimited».
+- [x] `privacy.md` и `subprocessors.md`: Paddle получает IP-адрес посетителей страницы с ценами, в том числе без
       аккаунта, чтобы показать цену в местной валюте (после T11 лендинг вызывает `PricePreview`).
-- [ ] `TERMS_VERSION` и даты `privacy`, `subprocessors` — предполагаемый день T15; даты остальных документов не менять.
+- [x] `TERMS_VERSION` и даты `privacy`, `subprocessors` — предполагаемый день T15; даты остальных документов не менять.
       В двух тестах вместо строки `'2026-12-22'` импортировать `TERMS_VERSION`.
-- [ ] `AGENTS.md`, рядом с правилом о текстах и локалях: новая локализация или страна — по разделу «Новая страна или
+- [x] `AGENTS.md`, рядом с правилом о текстах и локалях: новая локализация или страна — по разделу «Новая страна или
       локализация» в `docs/billing.md` репозитория BookedUp-back.
 
 **Проверка:** `npm test`, `npm run test:e2e`; `git grep -n "1, 5 or" -- src` пуст; `/legal/terms`, `/legal/privacy` и
