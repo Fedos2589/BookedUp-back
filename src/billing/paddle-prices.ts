@@ -43,17 +43,29 @@ function toMoney(text: string, currency: string, line: string): Money {
   return { amount: units, currency_code: currency };
 }
 
-/** A table row that starts with a currency; any other line gives nothing. */
+function parseCountries(cell: string, line: string): string[] | null {
+  if (cell.startsWith('US ')) return null;
+  const codes = cell.split(/[\s,]+/);
+  const bad = codes.find((code) => !/^[A-Z]{2}$/.test(code));
+  if (bad !== undefined) throw new Error(`bad country «${bad}» in the row ${line}`);
+  return codes;
+}
+
+/**
+ * A table row with a «month / year» pair is a row of prices, and a typo in it stops the script; any other line gives
+ * nothing. Picked by the pair, not by the currency: a mistyped one would drop the row in silence.
+ */
 function parseRow(line: string): Row | null {
   const [, currency = '', countries = '', ...plans] = line.split('|').map((cell) => cell.trim());
-  if (!/^[A-Z]{3}$/.test(currency)) return null;
+  if (!line.startsWith('|') || !/\d\s*\/\s*\d/.test(line)) return null;
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error(`bad currency «${currency}» in the row ${line}`);
   const amounts = plans.slice(0, 3).flatMap((cell) => {
     const [month = '', year = ''] = cell.split('/').map((part) => part.trim());
     return [month, year];
   });
   return {
     line,
-    countries: countries.startsWith('US ') ? null : countries.split(/[\s,]+/),
+    countries: parseCountries(countries, line),
     prices: amounts.map((amount) => toMoney(amount, currency, line)),
   };
 }

@@ -60,6 +60,15 @@ describe('paddlePrices, on a broken table', () => {
     expect(() => paddlePrices(table('| JPY | JP | 1.99 / 2 | 3 / 4 | 5 / 6 |'))).toThrow(/bad amount.*\| JPY/);
   });
 
+  // «ЕUR» and «СН» are typed with Cyrillic look-alikes
+  it.each(['Eur', 'ЕUR', ''])('refuses the currency «%s», not dropping the row', (currency) => {
+    expect(() => paddlePrices(table(`| ${currency} | DE | 1 / 2 | 3 / 4 | 5 / 6 |`))).toThrow(/bad currency/);
+  });
+
+  it.each(['Germany', 'СН', 'DE;AT', ''])('refuses the countries «%s», naming the row', (countries) => {
+    expect(() => paddlePrices(table(`| EUR | ${countries} | 1 / 2 | 3 / 4 | 5 / 6 |`))).toThrow(/bad country.*\| EUR/);
+  });
+
   it('refuses a table without the base row', () => {
     expect(() => paddlePrices('| EUR | DE | 1 / 2 | 3 / 4 | 5 / 6 |')).toThrow(/no base row/);
   });
