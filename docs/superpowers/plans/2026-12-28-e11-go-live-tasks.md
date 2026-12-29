@@ -93,67 +93,67 @@ T1–T6 и T7–T12 можно вести параллельно. Ветки —
 Основа — [план стенда](2026-12-22-dev-stand.md): его «Shape» и «Traps» в силе, пять решений «Proposed in planning»
 подтверждены 2026-12-28. Ниже — нарезка его S1–S5 и то, что он не решал.
 
-### - [ ] T1. Release с веток, прод только из `main` (S1)
+### - [x] T1. Release с веток, прод только из `main` (S1)
 
 **Файлы:** back — `.github/workflows/release.yml`, `deploy/deploy.sh`, `.claude/skills/deploy/SKILL.md`; front —
 `.github/workflows/release.yml`.
 
-- [ ] back: убрать шаг «Only main is released»; front: убрать `if: github.ref == 'refs/heads/main'` у job. Шаг «CI
+- [x] back: убрать шаг «Only main is released»; front: убрать `if: github.ref == 'refs/heads/main'` у job. Шаг «CI
       passed on this commit» остаётся в обоих.
-- [ ] `deploy.sh`: до rsync для каждого sha, кроме `-`, спросить
+- [x] `deploy.sh`: до rsync для каждого sha, кроме `-`, спросить
       `https://api.github.com/repos/Fedos2589/<BookedUp-back|BookedUp-front>/compare/main...<sha>`. Пропускать `status`
       `identical` и `behind`; другой ответ или ошибка сети — отказ. Проверка идёт и при `DRY_RUN=1`.
-- [ ] Скилл: Release умеет ветки, но на прод идёт только голова `main`.
+- [x] Скилл: Release умеет ветки, но на прод идёт только голова `main`.
 
 **Проверка:** `shellcheck deploy/*.sh`; `DRY_RUN=1 deploy/deploy.sh bookedup <sha>` с sha из `main` печатает скрипт, с sha
 ветки отказывает до ssh. После push и открытия PR (с «да»): Release на ветке собирает образ в обоих репозиториях.
 
-### - [ ] T2. Compose и Caddy стенда (S2, первая половина)
+### - [x] T2. Compose и Caddy стенда (S2, первая половина)
 
 **Файлы:** новые `deploy/compose.dev.yml`, `deploy/Caddyfile.dev`; `deploy/api.env.example`, `deploy/.env.example`.
 
-- [ ] `compose.dev.yml` накладывается на `compose.yml`:
+- [x] `compose.dev.yml` накладывается на `compose.yml`:
   - `web`: `ports: !reset []`, `Caddyfile.dev` вместо `Caddyfile`, сети `default` и внешняя `edge` с псевдонимом
     `bookedup-dev-web`;
   - `api`: `TRUST_PROXY: 2`, порт `127.0.0.1:3002:3001` вместо 3001 (`!override`), в `edge` не входит;
   - предел памяти у всех четырёх сервисов.
-- [ ] `Caddyfile.dev`: сайт на `:80`, без сертификатов, те же маршруты, что в `Caddyfile`, заголовок
+- [x] `Caddyfile.dev`: сайт на `:80`, без сертификатов, те же маршруты, что в `Caddyfile`, заголовок
       `X-Robots-Tag: noindex` на всех ответах, `trusted_proxies` для частных сетей.
-- [ ] `.env.example`: строки стенда `COMPOSE_PROJECT_NAME=bookedup-dev` и `COMPOSE_FILE=compose.yml:compose.dev.yml`
+- [x] `.env.example`: строки стенда `COMPOSE_PROJECT_NAME=bookedup-dev` и `COMPOSE_FILE=compose.yml:compose.dev.yml`
       (без них ручной `docker compose` в папке стенда возьмёт `name: bookedup` — проект прода).
-- [ ] `api.env.example`: для стенда блок `PADDLE_*` с `sandbox`, свой бот; `RESEND_API_KEY` и `MAIL_FROM` не задаются.
+- [x] `api.env.example`: для стенда блок `PADDLE_*` с `sandbox`, свой бот; `RESEND_API_KEY` и `MAIL_FROM` не задаются.
 
 **Проверка:** `docker compose config` для прода совпадает с `main`; стенд, запущенный локально (`docker network create
 edge`), отвечает 200 на `/api/health` изнутри `edge`, в ответе есть `X-Robots-Tag`; имена контейнеров и томов
 начинаются с `bookedup-dev`.
 
-### - [ ] T3. `deploy.sh` для двух стендов (S2, вторая половина)
+### - [x] T3. `deploy.sh` для двух стендов (S2, вторая половина)
 
 **Файлы:** `deploy/deploy.sh`.
 
 **Интерфейс:** `deploy.sh [--dev] <ssh-target> [api-sha|-] [web-sha|-]`; без `--dev` — прод, как сейчас.
 
-- [ ] `--dev`: папка `/opt/bookedup-dev`; скрипт **сам** экспортирует `COMPOSE_PROJECT_NAME=bookedup-dev` и
+- [x] `--dev`: папка `/opt/bookedup-dev`; скрипт **сам** экспортирует `COMPOSE_PROJECT_NAME=bookedup-dev` и
       `COMPOSE_FILE=compose.yml:compose.dev.yml` после чтения `.env`; без `backup.sh`; без проверки «sha в `main`».
       В rsync добавить `compose.dev.yml` и `Caddyfile.dev`.
-- [ ] До скачивания образов отказать, если `DOMAIN` в `.env` не подходит стенду (`dev.` только у dev) или в `api.env`
+- [x] До скачивания образов отказать, если `DOMAIN` в `.env` не подходит стенду (`dev.` только у dev) или в `api.env`
       чужой `PADDLE_ENVIRONMENT`: dev принимает `sandbox` или отсутствие, прод — `production` или отсутствие.
       Значения переменных не печатать.
-- [ ] Перед `up`: `docker network inspect edge` или `docker network create edge` — на обоих стендах.
-- [ ] Подсказка об откате в `failed()` называет тот же стенд (`--dev`).
+- [x] Перед `up`: `docker network inspect edge` или `docker network create edge` — на обоих стендах.
+- [x] Подсказка об откате в `failed()` называет тот же стенд (`--dev`).
 
 **Проверка:** `shellcheck deploy/*.sh`; `DRY_RUN=1` без `--dev` отличается от `main` только новыми проверками и сетью; с
 `--dev` в выводе нет `/opt/bookedup/` и `backup.sh`; удалённая часть, запущенная локально с `sandbox` в `api.env` прода и с
 `production` на dev, отказывает в обоих случаях до `docker compose`.
 
-### - [ ] T4. Прод-Caddy отдаёт dev-домен (S3)
+### - [x] T4. Прод-Caddy отдаёт dev-домен (S3)
 
 **Файлы:** `deploy/compose.yml`, `deploy/Caddyfile`, `deploy/server-setup.sh`, `deploy/deploy.sh`.
 
-- [ ] `compose.yml`: у `web` сети `default` и `edge` (`external: true`, `name: edge`); остальные сервисы только в `default`.
-- [ ] `Caddyfile`: сайт `dev.{$DOMAIN}` → `reverse_proxy bookedup-dev-web:80`.
-- [ ] `server-setup.sh`: сеть `edge` и папка `/opt/bookedup-dev` (владелец `deploy`).
-- [ ] `deploy.sh`: после `up` сравнить Caddyfile внутри контейнера `web` с файлом на диске; отличаются —
+- [x] `compose.yml`: у `web` сети `default` и `edge` (`external: true`, `name: edge`); остальные сервисы только в `default`.
+- [x] `Caddyfile`: сайт `dev.{$DOMAIN}` → `reverse_proxy bookedup-dev-web:80`.
+- [x] `server-setup.sh`: сеть `edge` и папка `/opt/bookedup-dev` (владелец `deploy`).
+- [x] `deploy.sh`: после `up` сравнить Caddyfile внутри контейнера `web` с файлом на диске; отличаются —
       `docker compose up -d --force-recreate web`. Файл примонтирован, rsync его подменяет, и сам Caddy остаётся на старом.
 
 **Проверка** (оба проекта локально): каждый домен отдаёт свой фронт и API; dev остановлен — прод отвечает, dev даёт 502;

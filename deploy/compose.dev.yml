@@ -1,0 +1,34 @@
+# The dev stand (dev.bookedup.live), laid over compose.yml as project `bookedup-dev`; .env selects both
+# (see .env.example). It publishes nothing to the world: production's Caddy reaches its `web` over the `edge` network.
+services:
+  postgres:
+    mem_limit: 512m
+
+  redis:
+    mem_limit: 256m
+
+  api:
+    mem_limit: 512m
+    environment:
+      # two Caddys in front: production's and the stand's own
+      TRUST_PROXY: 2
+    # production holds 127.0.0.1:3001
+    ports: !override
+      - '127.0.0.1:3002:3001'
+
+  web:
+    mem_limit: 128m
+    ports: !reset []
+    volumes:
+      - ./Caddyfile.dev:/etc/caddy/Caddyfile:ro
+    # Only `web` joins `edge`: with `api` or `postgres` there, the two projects' equal service names would mix.
+    networks:
+      default:
+      edge:
+        aliases:
+          - bookedup-dev-web
+
+networks:
+  # shared with production, made once on the server: docker network create edge
+  edge:
+    external: true

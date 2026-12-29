@@ -104,6 +104,11 @@ fi
 # 8. places and jobs. The jobs run as deploy (never root), so deploy.sh and cron share one owner of .backup.lock
 install -d -o deploy -g deploy /opt/bookedup
 install -d -m 700 -o deploy -g deploy /var/backups/bookedup
+# the dev stand (deploy.sh --dev), and the network over which production's Caddy reaches it
+install -d -o deploy -g deploy /opt/bookedup-dev
+if [ -z "$SKIP_SYSTEMD" ]; then
+  docker network inspect edge >/dev/null 2>&1 || docker network create edge >/dev/null
+fi
 touch /var/log/bookedup-backup.log
 chown deploy:deploy /var/log/bookedup-backup.log
 cat >/etc/cron.d/bookedup-backup <<'CRON'

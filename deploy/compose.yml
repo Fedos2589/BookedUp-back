@@ -10,7 +10,7 @@ x-service: &service
       max-file: '5'
 
 # Only `web` publishes ports to the world (Docker-published ports bypass ufw); `api` publishes the Bull Board port
-# on the host's loopback only.
+# on the host's loopback only. Only `web` joins `edge`, over which production's Caddy reaches the dev stand.
 services:
   postgres:
     <<: *service
@@ -75,6 +75,9 @@ services:
       - '80:80'
       - '443:443'
       - '443:443/udp'
+    networks:
+      - default
+      - edge
     environment:
       DOMAIN: ${DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL}
@@ -88,3 +91,9 @@ volumes:
   redisdata:
   caddy_data:
   caddy_config:
+
+networks:
+  # shared with the dev stand (compose.dev.yml); deploy.sh makes it
+  edge:
+    name: edge
+    external: true

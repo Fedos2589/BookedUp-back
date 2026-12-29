@@ -1,5 +1,5 @@
-# Builds the API image and pushes it to GHCR, tagged with the commit sha. Started by hand from main;
-# the sha in the run summary is what `deploy.sh` takes.
+# Builds the API image and pushes it to GHCR, tagged with the commit sha. Started by hand on any branch
+# (deploy.sh takes only commits of main to production); the sha in the run summary is what `deploy.sh` takes.
 name: Release
 
 on: workflow_dispatch
@@ -14,12 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # Only main is released: a branch's image must never reach the server. A step, not a job `if`, so a run
-      # from another branch fails loudly instead of "passing" with nothing built.
-      - if: github.ref != 'refs/heads/main'
-        run: |
-          echo "::error::Release runs only from main (this run is ${GITHUB_REF})"
-          exit 1
       # A commit without a green CI is not released (the same step as in BookedUp-front's Release). `check` is
       # the job in ci.yml; no run of it on this commit counts as not passed.
       - name: CI passed on this commit
