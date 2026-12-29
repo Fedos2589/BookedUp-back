@@ -389,6 +389,9 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
       `docker compose exec -T postgres psql -U bookedup -d bookedup -c "UPDATE businesses SET billing_exempt = true WHERE created_at < now();"`,
       затем `SELECT count(*) FROM businesses WHERE NOT billing_exempt;` — 0.
 - [ ] Сразу следом `docker compose up -d --wait api`.
+- [ ] Куки, записи в хранилище и сторонние запросы на `/` и `/billing` — проверить ещё раз: с боевым токеном Paddle.js
+      загружает ещё и ProfitWell, в песочнице (T13) его нет. Есть новые куки или записи — описать в разделе Cookies
+      `privacy.md` фронта с новой датой и решить, нужно ли согласие.
 
 **Проверка:** `smoke.sh` — всё `ok`; `GET /api/public/paddle` — 200, `production`, шесть планов с лимитами 2 / 8 / `null`; лендинг
 показывает местную цену; старый бизнес в `/billing` бесплатен, запись открыта.
