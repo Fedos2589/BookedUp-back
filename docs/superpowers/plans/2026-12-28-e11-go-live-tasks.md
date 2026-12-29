@@ -93,17 +93,17 @@ T1–T6 и T7–T12 можно вести параллельно. Ветки —
 Основа — [план стенда](2026-12-22-dev-stand.md): его «Shape» и «Traps» в силе, пять решений «Proposed in planning»
 подтверждены 2026-12-28. Ниже — нарезка его S1–S5 и то, что он не решал.
 
-### - [ ] T1. Release с веток, прод только из `main` (S1)
+### - [x] T1. Release с веток, прод только из `main` (S1)
 
 **Файлы:** back — `.github/workflows/release.yml`, `deploy/deploy.sh`, `.claude/skills/deploy/SKILL.md`; front —
 `.github/workflows/release.yml`.
 
-- [ ] back: убрать шаг «Only main is released»; front: убрать `if: github.ref == 'refs/heads/main'` у job. Шаг «CI
+- [x] back: убрать шаг «Only main is released»; front: убрать `if: github.ref == 'refs/heads/main'` у job. Шаг «CI
       passed on this commit» остаётся в обоих.
-- [ ] `deploy.sh`: до rsync для каждого sha, кроме `-`, спросить
+- [x] `deploy.sh`: до rsync для каждого sha, кроме `-`, спросить
       `https://api.github.com/repos/Fedos2589/<BookedUp-back|BookedUp-front>/compare/main...<sha>`. Пропускать `status`
       `identical` и `behind`; другой ответ или ошибка сети — отказ. Проверка идёт и при `DRY_RUN=1`.
-- [ ] Скилл: Release умеет ветки, но на прод идёт только голова `main`.
+- [x] Скилл: Release умеет ветки, но на прод идёт только голова `main`.
 
 **Проверка:** `shellcheck deploy/*.sh`; `DRY_RUN=1 deploy/deploy.sh bookedup <sha>` с sha из `main` печатает скрипт, с sha
 ветки отказывает до ssh. После push и открытия PR (с «да»): Release на ветке собирает образ в обоих репозиториях.
