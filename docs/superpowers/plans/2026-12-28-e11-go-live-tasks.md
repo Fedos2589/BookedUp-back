@@ -72,7 +72,7 @@ T1–T6 и T7–T12 можно вести параллельно. Ветки —
 
 - [x] DNS: запись `dev` → тот же сервер, что `bookedup.live`. Готово: `dig +short dev.bookedup.live` отвечает его адресом.
       Нужно **до** выкладки T4: иначе Caddy прода впустую запрашивает сертификат, а число таких отказов ограничено.
-- [ ] Второй Telegram-бот в BotFather; токен и имя — в менеджер паролей.
+- [x] Второй Telegram-бот в BotFather; токен и имя — в менеджер паролей.
 - [ ] Боевой аккаунт Paddle: проверка бизнеса и личности пройдена полностью, способ выплат задан. Одобрение сайта — не
       всё; если что-то ещё на проверке, она идёт днями.
 - [ ] Вход MCP `paddle-live` в Claude Code (OAuth). До T16 в нём только чтение.
@@ -159,26 +159,26 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 **Проверка** (оба проекта локально): каждый домен отдаёт свой фронт и API; dev остановлен — прод отвечает, dev даёт 502;
 в логе dev-API виден IP клиента, а не Caddy; `shellcheck`. Затем ревью ветки, PR и merge с «да» (вместе с веткой фронта из T1).
 
-### - [ ] U2. Пользователь: ключи песочницы
+### - [x] U2. Пользователь: ключи песочницы
 
-- [ ] API key и client token песочницы, адрес портала (`PADDLE_PORTAL_URL`) из кабинета.
-- [ ] `ssh bookedup`: `sudo install -d -o deploy -g deploy /opt/bookedup-dev` (`/opt` принадлежит root, пароль sudo — в
+- [x] API key и client token песочницы, адрес портала (`PADDLE_PORTAL_URL`) из кабинета.
+- [x] `ssh bookedup`: `sudo install -d -o deploy -g deploy /opt/bookedup-dev` (`/opt` принадлежит root, пароль sudo — в
       менеджере паролей).
-- [ ] На сервере `/opt/bookedup-dev/.env` и `api.env` по примерам, режим 600, свои секреты; копия в менеджере паролей.
+- [x] На сервере `/opt/bookedup-dev/.env` и `api.env` по примерам, режим 600, свои секреты; копия в менеджере паролей.
       Секрет уведомлений появится в T5, до него блок `PADDLE_*` закомментирован целиком.
 
-### - [ ] T5. Подъём стенда (S4, с пользователем)
+### - [x] T5. Подъём стенда (S4, с пользователем)
 
 Каждую команду показать до запуска.
 
-- [ ] `server-setup.sh` на сервере не запускать: он обновляет пакеты и может перезапустить контейнеры. Папка стенда
+- [x] `server-setup.sh` на сервере не запускать: он обновляет пакеты и может перезапустить контейнеры. Папка стенда
       есть с U2, сеть `edge` создаёт `deploy.sh`.
-- [ ] Release и деплой прода из `main` (новый Caddy, несколько секунд простоя), `deploy/smoke.sh bookedup.live`.
-- [ ] `deploy/deploy.sh --dev bookedup <api-sha> <web-sha>` теми же sha; webhook dev-бота.
-- [ ] Песочница: **новое** назначение уведомлений `https://dev.bookedup.live/api/paddle/webhook` на `subscription.*`
+- [x] Release и деплой прода из `main` (новый Caddy, несколько секунд простоя), `deploy/smoke.sh bookedup.live`.
+- [x] `deploy/deploy.sh --dev bookedup <api-sha> <web-sha>` теми же sha; webhook dev-бота.
+- [x] Песочница: **новое** назначение уведомлений `https://dev.bookedup.live/api/paddle/webhook` на `subscription.*`
       (локальное «BookedUp local dev» остаётся; чужие события стенд пропускает по подписи). Секрет пользователь
       вписывает в `api.env`, раскомментирует блок, деплой повторить с `-` `-`.
-- [ ] Default payment link песочницы: `https://localhost:5173/pay` → `https://dev.bookedup.live/pay`.
+- [x] Default payment link песочницы: `https://localhost:5173/pay` → `https://dev.bookedup.live/pay`.
 
 **Проверка:** `smoke.sh` — всё `ok` для обоих доменов; на dev `GET /api/public/paddle` — 200 и `sandbox`, на проде — 404;
 оплата картой `4242 4242 4242 4242` на dev даёт `state: active`; этого бизнеса нет в базе прода.
