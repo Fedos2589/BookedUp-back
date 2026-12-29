@@ -29,7 +29,7 @@ describe('PlanCatalog', () => {
 
     expect(on.isOn()).toBe(true);
     expect(on.list()).toHaveLength(6);
-    expect(on.list()).toContainEqual({ plan: 'PRO', interval: 'YEAR', priceId: 'pri_pro_year', staffLimit: 5 });
+    expect(on.list()).toContainEqual({ plan: 'PRO', interval: 'YEAR', priceId: 'pri_pro_year', staffLimit: 8 });
     expect(on.priceId('STARTER', 'MONTH')).toBe('pri_starter_month');
   });
 

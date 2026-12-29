@@ -200,19 +200,19 @@ edge`), отвечает 200 на `/api/health` изнутри `edge`, в отв
 
 ## Этап 2. Тарифы
 
-### - [ ] T7. Лимиты 2 / 8 / без предела
+### - [x] T7. Лимиты 2 / 8 / без предела
 
 **Файлы:** `src/billing/access.ts`, `src/billing/access.spec.ts`, `src/billing/plans.spec.ts`, `test/billing.int-spec.ts`,
 `test/billing-gates.int-spec.ts`, `docs/billing.md`.
 
-- [ ] Сначала тесты. `access.spec`: `STAFF_LIMIT` равен `{ STARTER: 2, PRO: 8, ADVANCED: null }`, у `PAST_DUE` Starter
+- [x] Сначала тесты. `access.spec`: `STAFF_LIMIT` равен `{ STARTER: 2, PRO: 8, ADVANCED: null }`, у `PAST_DUE` Starter
       `staffLimit: 2`. `plans.spec` и `billing.int-spec`: у Pro 8 вместо 5.
-- [ ] `billing-gates.int-spec`, «masters on a plan»: в тестах «takes no more…», «refuses to bring an archived…» и «lets only
+- [x] `billing-gates.int-spec`, «masters on a plan»: в тестах «takes no more…», «refuses to bring an archived…» и «lets only
       one of two simultaneous…» начинать с `onPlan('STARTER', 1)`, в конце `active()` равно 2. «keeps everyone after a
       downgrade» (3 мастера) не меняется. В «has no limit on Advanced» — `onPlan('ADVANCED', 8)`, чтобы тест переходил
       предел Pro.
-- [ ] Увидеть падение, затем поменять `STAFF_LIMIT`.
-- [ ] `docs/billing.md`: пределы 2 / 8; цены имеют `tax_mode: internal`, налог внутри цены везде, включая США; в «Новая
+- [x] Увидеть падение, затем поменять `STAFF_LIMIT`.
+- [x] `docs/billing.md`: пределы 2 / 8; цены имеют `tax_mode: internal`, налог внутри цены везде, включая США; в «Новая
       страна» назвать `npm run paddle:prices` (T8).
 
 **Проверка:** `npm test`, `npm run test:int` зелёные; `git grep -nE "STARTER: 1|PRO: 5|Pro — 5" -- src test docs/billing.md` пуст.

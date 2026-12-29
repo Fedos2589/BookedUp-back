@@ -1,7 +1,7 @@
 import type { Plan, SubscriptionStatus } from '../generated/prisma/enums.js';
 
 /** Active masters a plan allows; null = no limit. */
-export const STAFF_LIMIT: Record<Plan, number | null> = { STARTER: 1, PRO: 5, ADVANCED: null };
+export const STAFF_LIMIT: Record<Plan, number | null> = { STARTER: 2, PRO: 8, ADVANCED: null };
 
 export type BillingState = 'exempt' | 'trial' | 'active' | 'pastDue' | 'expired';
 
