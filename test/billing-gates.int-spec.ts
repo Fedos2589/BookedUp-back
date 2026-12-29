@@ -175,20 +175,20 @@ describe('masters on a plan', () => {
   };
 
   it('takes no more than the plan has room for, but still renames', async () => {
-    const { staffId, add, change, active } = await onPlan('STARTER');
+    const { staffId, add, change, active } = await onPlan('STARTER', 1);
 
     expect((await add().expect(402)).body).toMatchObject(staffLimit);
     await change(staffId, { name: 'Ann', archived: false }).expect(200);
-    expect(await active()).toBe(1);
+    expect(await active()).toBe(2);
   });
 
   it('refuses to bring an archived master back over the limit', async () => {
-    const { staffId, add, change, active } = await onPlan('STARTER');
+    const { staffId, add, change, active } = await onPlan('STARTER', 1);
     await change(staffId, { archived: true }).expect(200);
     await add().expect(201);
 
     expect((await change(staffId, { archived: false }).expect(402)).body).toMatchObject(staffLimit);
-    expect(await active()).toBe(1);
+    expect(await active()).toBe(2);
   });
 
   it('keeps everyone after a downgrade and refuses only one more', async () => {
@@ -199,7 +199,7 @@ describe('masters on a plan', () => {
   });
 
   it('lets only one of two simultaneous adds take the last place', async () => {
-    const { business, staffId, add, change, active } = await onPlan('STARTER');
+    const { business, staffId, add, change, active } = await onPlan('STARTER', 1);
     await change(staffId, { archived: true }).expect(200);
 
     // Hold the business row until both adds are stuck on it, so they really overlap.
@@ -212,11 +212,11 @@ describe('masters on a plan', () => {
     const statuses = (await adds.sent).map((res) => res.status);
 
     expect(statuses.sort((a, b) => a - b)).toEqual([201, 402]);
-    expect(await active()).toBe(1);
+    expect(await active()).toBe(2);
   });
 
   it('has no limit on Advanced', async () => {
-    const { add } = await onPlan('ADVANCED', 5);
+    const { add } = await onPlan('ADVANCED', 8);
 
     await add().expect(201);
   });

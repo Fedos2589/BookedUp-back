@@ -29,7 +29,7 @@ describe('billingAccess', () => {
     expect(billingAccess(over, { status: 'PAST_DUE', plan: 'STARTER' }, now)).toEqual({
       state: 'pastDue',
       canBook: true,
-      staffLimit: 1,
+      staffLimit: 2,
     });
   });
 
@@ -45,7 +45,7 @@ describe('billingAccess', () => {
     expect(billingAccess(running, { status, plan: 'PRO' }, now).state).toBe('trial');
   });
 
-  it('has the limits 1, 5 and none', () => {
-    expect(STAFF_LIMIT).toEqual({ STARTER: 1, PRO: 5, ADVANCED: null });
+  it('has the limits 2, 8 and none', () => {
+    expect(STAFF_LIMIT).toEqual({ STARTER: 2, PRO: 8, ADVANCED: null });
   });
 });

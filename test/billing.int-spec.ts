@@ -61,7 +61,7 @@ describe('GET /businesses/:businessId/billing', () => {
       plan: 'PRO',
       interval: 'MONTH',
       priceId: PADDLE_TEST_ENV.PADDLE_PRICE_PRO_MONTH,
-      staffLimit: 5,
+      staffLimit: 8,
     });
   });
 
@@ -93,7 +93,7 @@ describe('GET /businesses/:businessId/billing', () => {
 
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
       state: 'active',
-      staffLimit: 5,
+      staffLimit: 8,
       subscription: { plan: 'PRO', interval: 'MONTH', status: 'ACTIVE', currentPeriodEndsAt: null, cancelAt: null },
     });
   });
@@ -123,7 +123,7 @@ describe('GET /businesses/:businessId/billing', () => {
 
     expect((await billingOf(business.id, cookie).expect(200)).body).toMatchObject({
       state,
-      staffLimit: 5,
+      staffLimit: 8,
       subscription: { status },
     });
     await http()
@@ -241,7 +241,7 @@ describe('GET /public/paddle', () => {
       plan: 'PRO',
       interval: 'MONTH',
       priceId: PADDLE_TEST_ENV.PADDLE_PRICE_PRO_MONTH,
-      staffLimit: 5,
+      staffLimit: 8,
     });
   });
 });
