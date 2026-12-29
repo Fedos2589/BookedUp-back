@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy (or roll back) from the laptop: deploy.sh <ssh-target> [api-sha|-] [web-sha|-]
 # An omitted sha or "-" keeps the image the server runs now. DRY_RUN=1 prints the rsync and the remote script.
+# Release builds any branch, so this script is what takes only commits of main to the server.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -17,6 +18,23 @@ case "$target$api_sha$web_sha" in
     exit 1
     ;;
 esac
+
+require_main() { # <repo> <sha|->
+  [ "$2" = - ] && return 0
+  local status
+  # "behind" is an older commit of main (a rollback); anything else, or no answer, is refused
+  status=$(curl -fsS --max-time 30 "https://api.github.com/repos/Fedos2589/$1/compare/main...$2" | jq -r .status) ||
+    status=unknown
+  case "$status" in
+    identical | behind) ;;
+    *)
+      echo "refused: $2 is not a commit of main in $1 (compare status: $status)" >&2
+      exit 1
+      ;;
+  esac
+}
+require_main BookedUp-back "$api_sha"
+require_main BookedUp-front "$web_sha"
 
 files=()
 for f in compose.yml Caddyfile .env.example api.env.example backup.sh restore-check.sh offsite-check.sh; do
