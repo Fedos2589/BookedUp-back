@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
-# Deploy (or roll back) from the laptop: deploy.sh <ssh-target> [api-sha|-] [web-sha|-]
+# Deploy (or roll back) from the laptop: deploy.sh [--dev] <ssh-target> [api-sha|-] [web-sha|-]
+# --dev is the stand dev.bookedup.live: its own folder and compose project, no backups, any branch's images.
 # An omitted sha or "-" keeps the image the server runs now. DRY_RUN=1 prints the rsync and the remote script.
-# Release builds any branch, so this script is what takes only commits of main to the server.
+# Release builds any branch, so this script is what takes only commits of main to production.
 set -euo pipefail
 cd "$(dirname "$0")"
 
+stand=prod
+dir=/opt/bookedup
+if [ "${1:-}" = --dev ]; then
+  stand=dev
+  dir=/opt/bookedup-dev
+  shift
+fi
+
 if [ $# -lt 1 ] || [ $# -gt 3 ]; then
-  echo "usage: $0 <ssh-target> [api-sha|-] [web-sha|-]" >&2
+  echo "usage: $0 [--dev] <ssh-target> [api-sha|-] [web-sha|-]" >&2
   exit 1
 fi
 target=$1
@@ -33,11 +42,19 @@ require_main() { # <repo> <sha|->
       ;;
   esac
 }
-require_main BookedUp-back "$api_sha"
-require_main BookedUp-front "$web_sha"
+if [ "$stand" = prod ]; then
+  require_main BookedUp-back "$api_sha"
+  require_main BookedUp-front "$web_sha"
+fi
 
+names=(compose.yml Caddyfile .env.example api.env.example)
+if [ "$stand" = dev ]; then
+  names+=(compose.dev.yml Caddyfile.dev)
+else
+  names+=(backup.sh restore-check.sh offsite-check.sh)
+fi
 files=()
-for f in compose.yml Caddyfile .env.example api.env.example backup.sh restore-check.sh offsite-check.sh; do
+for f in "${names[@]}"; do
   [ -e "$f" ] && files+=("$f")
 done
 
@@ -48,7 +65,9 @@ remote_script() {
 main() {
 set -Eeuo pipefail
 umask 077
-cd /opt/bookedup
+REMOTE
+  echo "cd $dir"
+  cat <<'REMOTE'
 api_sha=$1
 web_sha=$2
 dump=none
@@ -57,19 +76,47 @@ previous() { tail -n 1 releases.log; }
 failed() {
   echo "DEPLOY FAILED. .env still names the release that ran before (compose.yml and Caddyfile are already the new ones)." >&2
   if [ -s releases.log ]; then
-    echo "roll back with: deploy/deploy.sh <target> $(previous | cut -d' ' -f2-)   (last releases.log line: $(previous))" >&2
+    echo "roll back with: deploy/deploy.sh $flag<target> $(previous | cut -d' ' -f2-)   (last releases.log line: $(previous))" >&2
   fi
   echo "Migrations are not rolled back: if the old code can't read the new schema, restore the dump taken by this deploy: $dump" >&2
 }
 
 if [ ! -f .env ] || [ ! -f api.env ]; then
-  echo "create /opt/bookedup/.env and api.env from the examples first" >&2
+  echo "create $PWD/.env and api.env from the examples first" >&2
   exit 1
 fi
 # shellcheck source=/dev/null
 set -a
 . ./.env
 set +a
+
+REMOTE
+  if [ "$stand" = dev ]; then
+    cat <<'REMOTE'
+# whatever .env says: compose.yml alone is production's project
+export COMPOSE_PROJECT_NAME=bookedup-dev COMPOSE_FILE=compose.yml:compose.dev.yml
+flag='--dev '
+paddle=sandbox
+[[ ${DOMAIN:-} == dev.* ]] || { echo "refused: DOMAIN in $PWD/.env must start with dev." >&2; exit 1; }
+REMOTE
+  else
+    cat <<'REMOTE'
+flag=
+paddle=production
+[[ -n ${DOMAIN:-} && $DOMAIN != dev.* ]] || { echo "refused: DOMAIN in $PWD/.env is empty or the dev stand's" >&2; exit 1; }
+REMOTE
+  fi
+  cat <<'REMOTE'
+# each stand takes only its own Paddle account (or none); every such line counts, and no value is printed
+while IFS= read -r line; do
+  [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?PADDLE_ENVIRONMENT[[:space:]]*([=:](.*))?$ ]] || continue
+  value=${BASH_REMATCH[3]%%#*}
+  value=${value//[[:space:]\"\']/}
+  [ "$value" = "$paddle" ] || {
+    echo "refused: PADDLE_ENVIRONMENT in $PWD/api.env must be $paddle or absent on this stand" >&2
+    exit 1
+  }
+done < <(cat api.env; echo)
 
 current_sha() { # <image variable value> -> the tag, empty if unset
   [ -n "${1:-}" ] && echo "${1##*:}" || true
@@ -93,15 +140,23 @@ for image in "$new_api" "$new_web"; do
 done
 
 trap failed ERR
+REMOTE
+  if [ "$stand" = prod ]; then
+    cat <<'REMOTE'
 if [ -n "$(docker compose ps -q --status running postgres 2>/dev/null)" ]; then
   # the restore point is the local dump: a B2 outage must not block a deploy (it still pings /fail)
   dump=$(OFFSITE=optional ./backup.sh </dev/null | tail -n 1)
   echo "restore point: $dump"
 fi
+REMOTE
+  fi
+  cat <<'REMOTE'
 
 # the shell's variables win over .env: .env is rewritten only after the health check
 export API_IMAGE=$new_api WEB_IMAGE=$new_web
 docker compose pull
+# shared by the two stands: production's Caddy reaches dev's over it
+docker network inspect edge >/dev/null 2>&1 || docker network create edge >/dev/null
 docker compose up -d postgres redis
 docker compose run --rm api npx prisma migrate deploy
 docker compose up -d --remove-orphans --wait --wait-timeout 90
@@ -137,12 +192,12 @@ REMOTE
 }
 
 if [ "${DRY_RUN:-}" = 1 ]; then
-  echo "+ rsync ${files[*]} $target:/opt/bookedup/"
+  echo "+ rsync ${files[*]} $target:$dir/"
   echo "+ ssh $target bash -s -- $api_sha $web_sha <<'REMOTE'"
   remote_script
   echo "REMOTE"
   exit 0
 fi
 
-rsync -az "${files[@]}" "$target:/opt/bookedup/"
+rsync -az "${files[@]}" "$target:$dir/"
 remote_script | ssh "$target" bash -s -- "$api_sha" "$web_sha"

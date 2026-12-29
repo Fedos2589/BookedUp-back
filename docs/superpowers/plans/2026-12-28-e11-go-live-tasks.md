@@ -127,20 +127,20 @@ T1–T6 и T7–T12 можно вести параллельно. Ветки —
 edge`), отвечает 200 на `/api/health` изнутри `edge`, в ответе есть `X-Robots-Tag`; имена контейнеров и томов
 начинаются с `bookedup-dev`.
 
-### - [ ] T3. `deploy.sh` для двух стендов (S2, вторая половина)
+### - [x] T3. `deploy.sh` для двух стендов (S2, вторая половина)
 
 **Файлы:** `deploy/deploy.sh`.
 
 **Интерфейс:** `deploy.sh [--dev] <ssh-target> [api-sha|-] [web-sha|-]`; без `--dev` — прод, как сейчас.
 
-- [ ] `--dev`: папка `/opt/bookedup-dev`; скрипт **сам** экспортирует `COMPOSE_PROJECT_NAME=bookedup-dev` и
+- [x] `--dev`: папка `/opt/bookedup-dev`; скрипт **сам** экспортирует `COMPOSE_PROJECT_NAME=bookedup-dev` и
       `COMPOSE_FILE=compose.yml:compose.dev.yml` после чтения `.env`; без `backup.sh`; без проверки «sha в `main`».
       В rsync добавить `compose.dev.yml` и `Caddyfile.dev`.
-- [ ] До скачивания образов отказать, если `DOMAIN` в `.env` не подходит стенду (`dev.` только у dev) или в `api.env`
+- [x] До скачивания образов отказать, если `DOMAIN` в `.env` не подходит стенду (`dev.` только у dev) или в `api.env`
       чужой `PADDLE_ENVIRONMENT`: dev принимает `sandbox` или отсутствие, прод — `production` или отсутствие.
       Значения переменных не печатать.
-- [ ] Перед `up`: `docker network inspect edge` или `docker network create edge` — на обоих стендах.
-- [ ] Подсказка об откате в `failed()` называет тот же стенд (`--dev`).
+- [x] Перед `up`: `docker network inspect edge` или `docker network create edge` — на обоих стендах.
+- [x] Подсказка об откате в `failed()` называет тот же стенд (`--dev`).
 
 **Проверка:** `shellcheck deploy/*.sh`; `DRY_RUN=1` без `--dev` отличается от `main` только новыми проверками и сетью; с
 `--dev` в выводе нет `/opt/bookedup/` и `backup.sh`; удалённая часть, запущенная локально с `sandbox` в `api.env` прода и с
