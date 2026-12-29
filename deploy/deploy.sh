@@ -58,6 +58,48 @@ for f in "${names[@]}"; do
   [ -e "$f" ] && files+=("$f")
 done
 
+# Runs on the server before anything is copied, so a refusal leaves the stand's folder as it was.
+check_script() {
+  cat <<'CHECK'
+main() {
+set -euo pipefail
+CHECK
+  echo "cd $dir"
+  cat <<'CHECK'
+if [ ! -f .env ] || [ ! -f api.env ]; then
+  echo "create $PWD/.env and api.env from the examples first" >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+. ./.env
+CHECK
+  if [ "$stand" = dev ]; then
+    cat <<'CHECK'
+paddle=sandbox
+[[ ${DOMAIN:-} == dev.* ]] || { echo "refused: DOMAIN in $PWD/.env must start with dev." >&2; exit 1; }
+CHECK
+  else
+    cat <<'CHECK'
+paddle=production
+[[ -n ${DOMAIN:-} && $DOMAIN != dev.* ]] || { echo "refused: DOMAIN in $PWD/.env is empty or the dev stand's" >&2; exit 1; }
+CHECK
+  fi
+  cat <<'CHECK'
+# each stand takes only its own Paddle account (or none); every such line counts, and no value is printed
+while IFS= read -r line; do
+  [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?PADDLE_ENVIRONMENT[[:space:]]*([=:](.*))?$ ]] || continue
+  value=${BASH_REMATCH[3]%%#*}
+  value=${value//[[:space:]\"\']/}
+  [ "$value" = "$paddle" ] || {
+    echo "refused: PADDLE_ENVIRONMENT in $PWD/api.env must be $paddle or absent on this stand" >&2
+    exit 1
+  }
+done < <(cat api.env; echo)
+}
+main "$@" </dev/null
+CHECK
+}
+
 remote_script() {
   # Everything is one function called with stdin closed: bash reads a script from the pipe line by line, and
   # `docker compose exec/run` would otherwise swallow the rest of it and the deploy would stop with exit 0.
@@ -81,10 +123,6 @@ failed() {
   echo "Migrations are not rolled back: if the old code can't read the new schema, restore the dump taken by this deploy: $dump" >&2
 }
 
-if [ ! -f .env ] || [ ! -f api.env ]; then
-  echo "create $PWD/.env and api.env from the examples first" >&2
-  exit 1
-fi
 # shellcheck source=/dev/null
 set -a
 . ./.env
@@ -96,29 +134,15 @@ REMOTE
 # whatever .env says: compose.yml alone is production's project
 export COMPOSE_PROJECT_NAME=bookedup-dev COMPOSE_FILE=compose.yml:compose.dev.yml
 flag='--dev '
-paddle=sandbox
 caddyfile=Caddyfile.dev
-[[ ${DOMAIN:-} == dev.* ]] || { echo "refused: DOMAIN in $PWD/.env must start with dev." >&2; exit 1; }
 REMOTE
   else
     cat <<'REMOTE'
 flag=
-paddle=production
 caddyfile=Caddyfile
-[[ -n ${DOMAIN:-} && $DOMAIN != dev.* ]] || { echo "refused: DOMAIN in $PWD/.env is empty or the dev stand's" >&2; exit 1; }
 REMOTE
   fi
   cat <<'REMOTE'
-# each stand takes only its own Paddle account (or none); every such line counts, and no value is printed
-while IFS= read -r line; do
-  [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?PADDLE_ENVIRONMENT[[:space:]]*([=:](.*))?$ ]] || continue
-  value=${BASH_REMATCH[3]%%#*}
-  value=${value//[[:space:]\"\']/}
-  [ "$value" = "$paddle" ] || {
-    echo "refused: PADDLE_ENVIRONMENT in $PWD/api.env must be $paddle or absent on this stand" >&2
-    exit 1
-  }
-done < <(cat api.env; echo)
 
 current_sha() { # <image variable value> -> the tag, empty if unset
   [ -n "${1:-}" ] && echo "${1##*:}" || true
@@ -198,6 +222,9 @@ REMOTE
 }
 
 if [ "${DRY_RUN:-}" = 1 ]; then
+  echo "+ ssh $target bash -s <<'CHECK'"
+  check_script
+  echo "CHECK"
   echo "+ rsync ${files[*]} $target:$dir/"
   echo "+ ssh $target bash -s -- $api_sha $web_sha <<'REMOTE'"
   remote_script
@@ -205,5 +232,6 @@ if [ "${DRY_RUN:-}" = 1 ]; then
   exit 0
 fi
 
+check_script | ssh "$target" bash -s
 rsync -az "${files[@]}" "$target:$dir/"
 remote_script | ssh "$target" bash -s -- "$api_sha" "$web_sha"
